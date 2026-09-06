@@ -109,6 +109,8 @@ Text is colored 'Sky Blue' ('#1cb0f6') and often includes a subtle underline on 
 
 Show exactly four 20px diamond outlines in one non-wrapping row. Empty diamonds use 'Silver' (`#afafaf`) on white. Each recorded attendance fills one seventh of the next diamond with 'Sky Blue' (`#1cb0f6`), so seven attendances complete one diamond and all four diamonds represent 28 attendances. A completed diamond contains a dark blue (`#075985`) check mark to distinguish completion from partial progress without relying on color alone. Keep the group beside the child name when space allows; on narrow screens, wrap the entire diamond group below the name without shrinking the attendance controls, and expose the attendance count, completed diamonds, and current n/7 progress as accessible text.
 
+The four diamonds share one button with a minimum 44px height. Hover or keyboard focus reveals an informational tooltip; clicking or tapping pins it. Show all four ordinal positions with x/7 counts and completed/in-progress/waiting labels, plus the attendance remaining until the next completion. Use a white, 12px-rounded surface with a subtle blue border and dark readable text. Keep the tooltip within the viewport and linked to the trigger while scrolling. Allow pointer movement into the tooltip, and dismiss on repeated tap, outside press, Escape or focus exit. Opening these details must not expand the parent attendance card or change attendance data.
+
 ### Teacher Login Group Selector
 **Role:** Choose the ministry group before choosing the active teacher for the first login.
 

@@ -1,4 +1,5 @@
-﻿import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+﻿import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { AttendanceDiamondProgress } from "./attendance-diamond-progress";
 
@@ -35,5 +36,76 @@ describe("AttendanceDiamondProgress", () => {
     rerender(<AttendanceDiamondProgress childName="테스트" progress={6} />);
     expect(screen.getByRole("img", { name: /다음 다이아몬드 6\/7/ }).querySelectorAll(".lucide-check")).toHaveLength(0);
     expect(getFillWidths()[0]).toBeCloseTo(6 / 7 * 100);
+  });
+});
+
+
+describe("attendance diamond details", () => {
+  it("shows every diamond count and updates the open tooltip", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<AttendanceDiamondProgress childName="테스트" progress={10} />);
+    const trigger = screen.getByRole("button", { name: "테스트 다이아몬드 진행도 보기" });
+    await user.click(trigger);
+    let tooltip = screen.getByRole("tooltip");
+    expect(within(tooltip).getByText("7/7")).toBeVisible();
+    expect(within(tooltip).getByText("3/7")).toBeVisible();
+    expect(within(tooltip).getAllByText("0/7")).toHaveLength(2);
+    expect(within(tooltip).getByText("다음 완성까지 4회 출석")).toBeVisible();
+    expect(trigger).toHaveAttribute("aria-describedby", tooltip.id);
+    rerender(<AttendanceDiamondProgress childName="테스트" progress={28} />);
+    tooltip = screen.getByRole("tooltip");
+    expect(within(tooltip).getAllByText("7/7")).toHaveLength(4);
+    expect(within(tooltip).getByText("다이아몬드 4개 모두 완성!")).toBeVisible();
+  });
+
+  it("supports hover into the tooltip and dismisses when leaving", async () => {
+    const user = userEvent.setup();
+    render(<AttendanceDiamondProgress childName="테스트" progress={0} />);
+    const trigger = screen.getByRole("button");
+    await user.hover(trigger);
+    const tooltip = screen.getByRole("tooltip");
+    expect(within(tooltip).getAllByText("0/7")).toHaveLength(4);
+    await user.hover(tooltip);
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    expect(tooltip).toBeVisible();
+    await user.unhover(tooltip);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+  });
+
+  it("opens on keyboard focus and supports Escape, Enter and focus exit", async () => {
+    const user = userEvent.setup();
+    render(<><AttendanceDiamondProgress childName="테스트" progress={6} /><button>다음</button></>);
+    await user.tab();
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /진행도 보기/ })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await user.tab();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("toggles on touch and closes on an outside press without reopening on focus", () => {
+    render(<AttendanceDiamondProgress childName="테스트" progress={1} />);
+    const trigger = screen.getByRole("button");
+    fireEvent.pointerDown(trigger, { pointerType: "touch" });
+    fireEvent.focus(trigger);
+    fireEvent.click(trigger);
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("keeps separate children details independent", async () => {
+    const user = userEvent.setup();
+    render(<><AttendanceDiamondProgress childName="첫째" progress={2} /><AttendanceDiamondProgress childName="둘째" progress={5} /></>);
+    await user.click(screen.getByRole("button", { name: "첫째 다이아몬드 진행도 보기" }));
+    await user.click(screen.getByRole("button", { name: "둘째 다이아몬드 진행도 보기" }));
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    expect(within(screen.getByRole("tooltip")).getByText("5/7")).toBeVisible();
   });
 });

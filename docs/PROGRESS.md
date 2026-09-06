@@ -1,5 +1,33 @@
 # Progress
 
+## 2026-09-06 AWANA 다이아몬드 진행도 hover·탭 안내
+
+### 완료
+
+- 다이아몬드 4개 묶음을 최소 44px 높이의 버튼으로 제공한다. 작은 아이콘을 따로 조준할 필요 없이 전체 영역으로 진행도를 확인한다.
+- 마우스 hover 및 키보드 focus로 안내를 열고, 클릭·모바일 탭으로 고정한다. 재탭, 바깥 누르기, Escape 및 focus 이탈로 닫는다.
+- 네 다이아몬드 각각의 x/7과 완성·진행 중·대기 상태, 다음 완성까지 필요한 출석 횟수를 표시한다. 28회에는 네 개 모두 완성 문구를 표시한다.
+- hover 중 안내 위로 마우스를 이동해도 유지하고, 열린 상태에서 출석 횟수가 갱신되면 안내 내용도 갱신한다.
+- portal을 사용해 카드 경계 밖에서도 표시하고 화면 경계 안으로 위치를 보정한다. 스크롤과 창 크기 변경 시 위치를 갱신한다.
+- 전체 현황 summary 안에서 클릭·Enter로 안내를 열어도 카드 펼침이 발생하지 않는다. 안내 조회에는 출석 저장 요청이 없다.
+- DESIGN.md와 제품 설계서에 상호작용 및 접근성 기준을 반영했다.
+
+### 검증
+
+- pnpm run lint, pnpm run typecheck: 통과.
+- pnpm run test: 10 files, 82 tests 통과. 진행도 경계값과 열린 안내 갱신, hover 이동/종료, focus/Enter/Escape, touch 토글/외부 닫기, 여러 아이의 독립 안내 검증.
+- pnpm run test:db: 1 file, 1 test 통과.
+- pnpm run build: production build 통과.
+- pnpm run test:e2e:mock: 사진·통계 6개와 출석 desktop/WebKit 2개 통과. Chromium mobile은 마지막 페이지 평가 중 execution context 교체로 1회 실패했다.
+- pnpm exec playwright test tests/e2e/attendance-mock.spec.ts: 키보드 summary 충돌 검사까지 추가한 최종 재실행에서 Chromium mobile/desktop, WebKit mobile 3개 모두 통과. 최종적으로 mock 9개 시나리오를 모두 검증했다.
+- E2E에서 hover/focus/탭/재탭/바깥 닫기, 조회 시 mutation 없음, summary가 펼쳐지지 않음, 44px 터치 영역과 360px 팝오버의 화면 내 위치를 확인했다.
+- 360px 모바일과 1280px 데스크톱 진행도 팝오버 스크린샷을 직접 확인했다. 산출물: test-results의 attendance-mock 프로젝트별 awana-progress-tooltip*.png.
+
+### 데이터/배포 영향
+
+- 운영 DB, 스키마, 권한, 환경변수, 패키지 변경 없음. 원격 초기화 테스트와 운영 배포는 실행하지 않았다.
+- 운영 사이트 반영에는 앱 배포가 필요하다.
+
 ## 2026-09-06 AWANA 다이아몬드 4개·7회 규칙과 완성 표시
 
 ### 완료

@@ -324,6 +324,31 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
   await expect(
     awanaRow.getByRole('img', { name: '아이폰테스트 출석 6회, 다이아몬드 0개 완성, 다음 다이아몬드 6/7' }),
   ).toBeVisible();
+  const diamondTrigger = awanaRow.getByRole('button', { name: '아이폰테스트 다이아몬드 진행도 보기' });
+  const mutationsBeforeDetails = mutations.length;
+  if (test.info().project.name === 'chromium-desktop') {
+    await diamondTrigger.hover();
+    await expect(page.getByRole('tooltip').getByText('6/7')).toBeVisible();
+    await page.getByRole('tooltip').hover();
+    await expect(page.getByRole('tooltip')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await diamondTrigger.focus();
+    await expect(page.getByRole('tooltip')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await diamondTrigger.click();
+  } else {
+    await diamondTrigger.tap();
+  }
+  await expect(page.getByRole('tooltip').getByText('6/7')).toBeVisible();
+  await expect(page.getByRole('tooltip').getByText('다음 완성까지 1회 출석')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('awana-progress-tooltip.png') });
+  await diamondTrigger.click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await diamondTrigger.click();
+  await page.getByRole('heading', { name: '출석 체크', exact: true }).click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  expect(mutations.length).toBe(mutationsBeforeDetails);
   await expect(awanaRow.getByRole('textbox', { name: '아이 메모', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '이번 주 메모' })).toHaveCount(0);
   await awanaRow.getByRole('button', { name: '출석' }).click();
@@ -349,7 +374,19 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
   await expect(awanaOverviewChild.getByRole('img', { name: '아이폰테스트 출석 7회, 다이아몬드 1개 완성' })).toBeVisible();
   await expect(awanaOverviewChild.getByRole('img').locator('.lucide-check')).toHaveCount(1);
   await awanaOverviewChild.locator('summary').screenshot({ path: test.info().outputPath('awana-overview-diamonds.png') });
-  await awanaOverviewChild.locator('summary').click();
+  const overviewDiamondTrigger = awanaOverviewChild.getByRole('button', { name: '아이폰테스트 다이아몬드 진행도 보기' });
+  await overviewDiamondTrigger.click();
+  await expect(awanaOverviewChild).not.toHaveAttribute('open');
+  await expect(page.getByRole('tooltip').getByText('7/7')).toBeVisible();
+  await overviewDiamondTrigger.click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await overviewDiamondTrigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await expect(awanaOverviewChild).not.toHaveAttribute('open');
+  await page.keyboard.press('Escape');
+  await awanaOverviewChild.getByRole('heading', { name: '아이폰테스트' }).click();
+  await expect(awanaOverviewChild).toHaveAttribute('open');
   const awanaPastAttendance = awanaOverviewChild.getByRole('button', { name: '아이폰테스트 9월 4일 출석' });
   await awanaPastAttendance.click();
   await expect(awanaPastAttendance).toHaveAttribute('aria-pressed', 'false');
@@ -374,6 +411,18 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(360);
     }
+    await diamondTrigger.tap();
+    const tooltipBounds = await page.getByRole('tooltip').boundingBox();
+    const triggerBounds = await diamondTrigger.boundingBox();
+    expect(triggerBounds!.height).toBeGreaterThanOrEqual(44);
+    expect(triggerBounds!.width).toBeGreaterThanOrEqual(44);
+    expect(tooltipBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(tooltipBounds!.x + tooltipBounds!.width).toBeLessThanOrEqual(360);
+    expect(tooltipBounds!.y).toBeGreaterThanOrEqual(0);
+    expect(tooltipBounds!.y + tooltipBounds!.height).toBeLessThanOrEqual(800);
+    await page.screenshot({ path: test.info().outputPath('awana-progress-tooltip-360.png') });
+    await diamondTrigger.tap();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('awana-daily-360.png') });
   }
 
