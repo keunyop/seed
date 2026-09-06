@@ -201,7 +201,7 @@ describe("family open stats", () => {
     expect(() => getWeeklyAttendanceBuckets(store, "2026-07-04", 3, 5)).toThrow("must be a Friday");
   });
 
-  it("fills one diamond quarter per distinct present date and caps three diamonds at 12 attendances", () => {
+  it("counts distinct present dates from the start date and caps four diamonds at 28 attendances", () => {
     const store = createDefaultFamilyOpenStore();
     store.attendanceByDate = Object.fromEntries(
       ["2026-08-28", "2026-09-04", "2026-09-11", "2026-09-18", "2026-09-25", "2026-10-02"].map((sessionDate) => [
@@ -224,6 +224,8 @@ describe("family open stats", () => {
     delete store.attendanceByDate["2026-09-25"];
     delete store.attendanceByDate["2026-10-02"];
     expect(getAttendanceDiamondProgress(store, "child-harin")).toBe(3);
+    expect(getAttendanceDiamondProgress(store, "child-harin", { sessionDate: "2026-09-18", status: "present" })).toBe(3);
+    expect(getAttendanceDiamondProgress(store, "child-harin", { sessionDate: "2026-08-28", status: "present" })).toBe(3);
     expect(
       getAttendanceDiamondProgress(store, "child-harin", { sessionDate: "2026-10-09", status: "present" }),
     ).toBe(4);
@@ -232,7 +234,7 @@ describe("family open stats", () => {
     ).toBe(2);
 
     store.attendanceByDate = Object.fromEntries(
-      ["2026-08-28", ...Array.from({ length: 13 }, (_, index) => {
+      ["2026-08-28", ...Array.from({ length: 30 }, (_, index) => {
         const date = new Date(Date.UTC(2026, 8, 4 + index * 7));
         return date.toISOString().slice(0, 10);
       })].map((sessionDate) => {
@@ -247,7 +249,7 @@ describe("family open stats", () => {
         ];
       }),
     );
-    expect(getAttendanceDiamondProgress(store, "child-harin")).toBe(12);
+    expect(getAttendanceDiamondProgress(store, "child-harin")).toBe(28);
   });
 
   it("builds a mobile monthly overview from every Sunday for the currently selected class", () => {

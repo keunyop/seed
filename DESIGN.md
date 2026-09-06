@@ -105,9 +105,9 @@ Large, organic vector illustrations featuring diverse, playful characters. Built
 Text is colored 'Sky Blue' ('#1cb0f6') and often includes a subtle underline on hover. It uses the standard 'din-round' body font.
 
 ### AWANA Attendance Diamonds
-**Role:** Three-diamond attendance reward progress beside each AWANA child name.
+**Role:** Four-diamond attendance reward progress beside each AWANA child name.
 
-Show exactly three 20px diamond outlines in one non-wrapping row. Empty diamonds use 'Silver' (`#afafaf`) on white. Each recorded attendance fills one quarter of the next diamond with 'Sky Blue' (`#1cb0f6`), so four attendances complete one diamond and all three diamonds represent 12 attendances. Keep the group beside the child name without shrinking the attendance controls, and expose the attendance count, completed diamonds, and current quarter as accessible text rather than relying on color alone.
+Show exactly four 20px diamond outlines in one non-wrapping row. Empty diamonds use 'Silver' (`#afafaf`) on white. Each recorded attendance fills one seventh of the next diamond with 'Sky Blue' (`#1cb0f6`), so seven attendances complete one diamond and all four diamonds represent 28 attendances. A completed diamond contains a dark blue (`#075985`) check mark to distinguish completion from partial progress without relying on color alone. Keep the group beside the child name when space allows; on narrow screens, wrap the entire diamond group below the name without shrinking the attendance controls, and expose the attendance count, completed diamonds, and current n/7 progress as accessible text.
 
 ### Teacher Login Group Selector
 **Role:** Choose the ministry group before choosing the active teacher for the first login.

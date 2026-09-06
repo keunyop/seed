@@ -147,13 +147,13 @@ export function MonthlyAttendanceOverview({
             아이 카드를 펼치면 지난 날짜의 출석과 {activityLabel}을 바로 보완할 수 있습니다.
           </p>
         </div>
-        <div className="mt-4 grid gap-3">
+        <div className="mt-4 grid grid-cols-1 gap-3">
           {overview.children.map(({ child, presentCount, qtCount }) => (
             <details className="group rounded-[12px] border-2 border-cloud-gray" key={child.id}>
               <summary className="flex min-h-20 cursor-pointer list-none items-center gap-3 p-3 marker:content-none">
                 <ChildAvatar gender={child.gender} name={child.name} photoDataUrl={child.photoDataUrl} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <h3 className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
                     {isAllDates ? (
                       <AttendanceDiamondProgress childName={child.name} progress={presentCount} />

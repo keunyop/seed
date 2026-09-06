@@ -476,7 +476,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
               </Link>
             </div>
           ) : (
-            <div className="mt-4 grid gap-3">
+            <div className="mt-4 grid grid-cols-1 gap-3">
               {children.map((child) => {
                 const record = activeDraft.records[child.id] ?? getChildRecord(session, child.id);
                 const storedRecord = getChildRecord(session, child.id);
@@ -495,12 +495,14 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
                         <ChildAvatar gender={child.gender} name={child.name} photoDataUrl={child.photoDataUrl} />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-center gap-2">
-                            <h3 className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
-                            {ministryGroup === "awana" ? (
-                              <AttendanceDiamondProgress childName={child.name} progress={diamondProgress} />
-                            ) : null}
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                              <h3 className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
+                              {ministryGroup === "awana" ? (
+                                <AttendanceDiamondProgress childName={child.name} progress={diamondProgress} />
+                              ) : null}
+                            </div>
                             <button
                               aria-label={`${child.name} 상세정보`}
                               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sky-blue-text transition-colors hover:bg-sky-blue/10"

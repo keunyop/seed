@@ -104,7 +104,7 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
 
       if (table === "attendance_sessions") {
         return json(
-          ["2026-08-28", "2026-09-11", "2026-09-18", "2026-09-25"].map((sessionDate, index) => ({
+          ["2026-08-28", "2026-09-11", "2026-09-18", "2026-09-25", "2026-10-02", "2026-10-09", "2026-10-16"].map((sessionDate, index) => ({
             id: `session-awana-${index + 1}`,
             organization_id: ORGANIZATION_ID,
             session_date: sessionDate,
@@ -119,7 +119,7 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
 
       if (table === "attendance_records") {
         return json(
-          ["2026-08-28", "2026-09-11", "2026-09-18", "2026-09-25"].map((sessionDate, index) => ({
+          ["2026-08-28", "2026-09-11", "2026-09-18", "2026-09-25", "2026-10-02", "2026-10-09", "2026-10-16"].map((sessionDate, index) => ({
             id: `record-awana-${index + 1}`,
             organization_id: ORGANIZATION_ID,
             session_id: `session-awana-${index + 1}`,
@@ -164,7 +164,9 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
     return json([], method === "POST" ? 201 : 200);
   });
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(test.info().project.name === "chromium-desktop"
+    ? { width: 1280, height: 800 }
+    : { width: 390, height: 844 });
   await page.goto("/attendance");
   let loginDialog = page.getByRole("dialog", { name: "선생님 로그인" });
   await expect(loginDialog).toBeVisible();
@@ -320,12 +322,14 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
   await expect(awanaDateInput).toHaveValue('2026-09-04');
   await expect(awanaDateInput).toHaveAttribute('min', '2026-09-04');
   await expect(
-    awanaRow.getByRole('img', { name: '아이폰테스트 출석 3회, 다이아몬드 0개 완성, 다음 다이아몬드 3/4' }),
+    awanaRow.getByRole('img', { name: '아이폰테스트 출석 6회, 다이아몬드 0개 완성, 다음 다이아몬드 6/7' }),
   ).toBeVisible();
   await expect(awanaRow.getByRole('textbox', { name: '아이 메모', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '이번 주 메모' })).toHaveCount(0);
   await awanaRow.getByRole('button', { name: '출석' }).click();
-  await expect(awanaRow.getByRole('img', { name: '아이폰테스트 출석 4회, 다이아몬드 1개 완성' })).toBeVisible();
+  await expect(awanaRow.getByRole('img', { name: '아이폰테스트 출석 7회, 다이아몬드 1개 완성' })).toBeVisible();
+  await expect(awanaRow.getByRole('img').locator('.lucide-check')).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('awana-daily-diamonds.png') });
   await expect(awanaRow.getByRole('button', { name: '암송' })).toBeVisible();
   await awanaRow.getByRole('button', { name: '암송' }).click();
   await expect(awanaRow.getByText('저장됨')).toBeVisible();
@@ -340,6 +344,38 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
   await expect(page.getByRole('textbox', { name: '월', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^8월 28일/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^9월 4일/ })).toBeVisible();
+
+  const awanaOverviewChild = page.locator('details').filter({ hasText: '아이폰테스트' });
+  await expect(awanaOverviewChild.getByRole('img', { name: '아이폰테스트 출석 7회, 다이아몬드 1개 완성' })).toBeVisible();
+  await expect(awanaOverviewChild.getByRole('img').locator('.lucide-check')).toHaveCount(1);
+  await awanaOverviewChild.locator('summary').screenshot({ path: test.info().outputPath('awana-overview-diamonds.png') });
+  await awanaOverviewChild.locator('summary').click();
+  const awanaPastAttendance = awanaOverviewChild.getByRole('button', { name: '아이폰테스트 9월 4일 출석' });
+  await awanaPastAttendance.click();
+  await expect(awanaPastAttendance).toHaveAttribute('aria-pressed', 'false');
+  await expect(awanaOverviewChild.getByRole('img', { name: /출석 6회.*6\/7/ })).toBeVisible();
+  await expect(awanaOverviewChild.getByRole('img').locator('.lucide-check')).toHaveCount(0);
+  await expect(awanaOverviewChild.getByText('저장됨').last()).toBeVisible();
+  await awanaPastAttendance.click();
+  await expect(awanaOverviewChild.getByRole('img', { name: /출석 7회/ }).locator('.lucide-check')).toHaveCount(1);
+
+  if (test.info().project.name !== 'chromium-desktop') {
+    await page.setViewportSize({ width: 360, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await awanaOverviewChild.locator('summary').screenshot({ path: test.info().outputPath('awana-overview-360.png') });
+    await page.getByRole('button', { name: '일별 체크' }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    const rowBounds = await awanaRow.boundingBox();
+    const attendanceBounds = await awanaRow.getByRole('button', { name: '출석', exact: true }).boundingBox();
+    const recitationBounds = await awanaRow.getByRole('button', { name: '암송', exact: true }).boundingBox();
+    const diamondsBounds = await awanaRow.getByRole('img', { name: /다이아몬드/ }).boundingBox();
+    for (const bounds of [rowBounds, attendanceBounds, recitationBounds, diamondsBounds]) {
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(360);
+    }
+    await page.screenshot({ path: test.info().outputPath('awana-daily-360.png') });
+  }
 
   const awanaOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(awanaOverflow).toBe(false);
