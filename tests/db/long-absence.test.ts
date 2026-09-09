@@ -15,7 +15,7 @@ const postgresBin = candidates.find((candidate) =>
 );
 
 // Never connect to a configured app database: this test creates its own cluster.
-describe.skipIf(!postgresBin)("long absence on an isolated PostgreSQL database", () => {
+describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreSQL database", () => {
   const temporaryParent = resolve(process.cwd(), "tmp");
   let temporaryRoot = "";
 
@@ -24,7 +24,7 @@ describe.skipIf(!postgresBin)("long absence on an isolated PostgreSQL database",
       encoding: "utf8",
       windowsHide: true,
       stdio: name === "pg_ctl" && args.includes("start") ? "ignore" : "pipe",
-      timeout: 30_000,
+      timeout: name === "initdb" ? 90_000 : 30_000,
       input,
       env: { ...process.env, PGCLIENTENCODING: "UTF8" },
     });
@@ -58,7 +58,7 @@ describe.skipIf(!postgresBin)("long absence on an isolated PostgreSQL database",
     for (const name of readdirSync(migrationRoot).filter((file) => file.endsWith(".sql")).sort()) {
       sql(readFileSync(join(migrationRoot, name), "utf8"));
     }
-  }, 60_000);
+  }, 120_000);
 
   afterAll(() => {
     if (temporaryRoot && existsSync(join(temporaryRoot, "data", "postmaster.pid"))) {
@@ -94,5 +94,12 @@ describe.skipIf(!postgresBin)("long absence on an isolated PostgreSQL database",
   it("applies every migration and verifies streaks, manual changes, attendance triggers and RLS", () => {
     const output = sql(readFileSync(join(process.cwd(), "tests", "db", "long-absence.sql"), "utf8"));
     expect(output).toContain("LONG_ABSENCE_SQL_TESTS_PASSED");
+  }, 30_000);
+
+  it("keeps inactive status independent and backfills only missing elementary registration dates", () => {
+    const backfill = readFileSync(join(process.cwd(), "supabase", "migrations", "20260909000300_elementary_registration_backfill.sql"), "utf8");
+    const testSql = readFileSync(join(process.cwd(), "tests", "db", "child-inactive.sql"), "utf8")
+      .replace("-- APPLY_REGISTRATION_BACKFILL_MIGRATION", backfill);
+    expect(sql(testSql)).toContain("INACTIVE_SQL_TESTS_PASSED");
   }, 30_000);
 });

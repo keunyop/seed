@@ -216,7 +216,7 @@ describe("ChildDetailModal long absence", () => {
     }
     render(<Harness />);
     fireEvent.change(screen.getByLabelText("이름"), { target: { value: "수정 중 이름" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "장기결석 (장결)" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "장기결석" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("다시 시도해 주세요.");
     expect(screen.getByRole("checkbox")).not.toBeChecked();
     expect(screen.getByRole("button", { name: "수정 저장" })).toBeDisabled();
@@ -240,5 +240,87 @@ describe("ChildDetailModal long absence", () => {
     fireEvent.click(screen.getByRole("button", { name: "김새싹 상세정보 닫기" }));
     expect(onClose).toHaveBeenCalledOnce();
     await act(async () => deferred.resolve({ ok: true, message: "" }));
+  });
+});
+
+describe("ChildDetailModal inactive status", () => {
+  it("saves and clears inactive status independently while preserving the form draft and long absence", async () => {
+    const deferred = createDeferred<{ ok: boolean; message: string }>();
+    const persist = vi.fn<(checked: boolean) => Promise<{ ok: boolean; message: string }>>(() => deferred.promise);
+    const onSubmit = vi.fn(() => ({ ok: true, message: "" }));
+    const onLongAbsenceChange = vi.fn();
+    const onClose = vi.fn();
+    function Harness() {
+      const [currentChild, setCurrentChild] = useState({ ...child, isInactive: false, isLongTermAbsent: true, consecutiveAbsenceWeeks: 8 });
+      return <ChildDetailModal
+        child={currentChild} classes={classes} isReady title="김새싹 상세정보" submitLabel="수정 저장"
+        onClose={onClose} onSubmit={onSubmit} onDelete={vi.fn(() => ({ ok: true, message: "" }))}
+        onLongAbsenceChange={onLongAbsenceChange}
+        onInactiveChange={async (checked) => {
+          const result = await persist(checked);
+          if (result.ok) setCurrentChild((current) => ({ ...current, isInactive: checked }));
+          return result;
+        }}
+      />;
+    }
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "수정 중 이름" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "비활동" }));
+    expect(screen.getByText("비활동 상태 저장 중")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "비활동" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "비활동" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "수정 저장" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "아이 삭제" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "김새싹 상세정보 닫기" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "장기결석" })).toBeChecked();
+    expect(screen.getByText("현재 연속 결석 8주")).toBeInTheDocument();
+    expect(screen.getByText("출석부에서 제외됩니다.")).toBeInTheDocument();
+    expect(persist).toHaveBeenCalledWith(true);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onLongAbsenceChange).not.toHaveBeenCalled();
+
+    await act(async () => deferred.resolve({ ok: true, message: "" }));
+    expect(screen.getByText("비활동 상태가 바로 저장되었습니다.")).toBeInTheDocument();
+    expect(screen.getByLabelText("이름")).toHaveValue("수정 중 이름");
+    expect(screen.getByRole("checkbox", { name: "비활동" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "비활동" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "비활동" })).not.toBeChecked());
+    expect(persist).toHaveBeenNthCalledWith(2, false);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onLongAbsenceChange).not.toHaveBeenCalled();
+  });
+
+  it("retains a failed inactive choice and retries without submitting other fields", async () => {
+    const persist = vi.fn()
+      .mockResolvedValueOnce({ ok: false, message: "연결을 확인해 주세요." })
+      .mockResolvedValueOnce({ ok: true, message: "" });
+    const onSubmit = vi.fn(() => ({ ok: true, message: "" }));
+    function Harness() {
+      const [currentChild, setCurrentChild] = useState({ ...child, isInactive: false });
+      return <ChildDetailModal
+        child={currentChild} classes={classes} isReady title="김새싹 상세정보" submitLabel="수정 저장"
+        onClose={vi.fn()} onSubmit={onSubmit}
+        onInactiveChange={async (checked) => {
+          const result = await persist(checked);
+          if (result.ok) setCurrentChild((current) => ({ ...current, isInactive: checked }));
+          return result;
+        }}
+      />;
+    }
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "아직 저장하지 않은 이름" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "비활동" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("연결을 확인해 주세요.");
+    expect(screen.getByRole("checkbox", { name: "비활동" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "수정 저장" })).toBeDisabled();
+    expect(screen.getByLabelText("이름")).toHaveValue("아직 저장하지 않은 이름");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "비활동 다시 저장" }));
+    expect(await screen.findByText("비활동 상태가 바로 저장되었습니다.")).toBeInTheDocument();
+    expect(persist).toHaveBeenNthCalledWith(2, true);
+    expect(screen.getByRole("checkbox", { name: "비활동" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "수정 저장" })).toBeEnabled();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

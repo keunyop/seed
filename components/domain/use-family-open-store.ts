@@ -19,6 +19,7 @@ import {
   saveChildPhotoToSupabase,
   loadChildLongAbsenceStatesFromSupabase,
   setChildLongAbsenceInSupabase,
+  setChildInactiveInSupabase,
   loadFamilyOpenStoreFromSupabase,
   setAttendanceMemoAcknowledgementInSupabase,
   saveAttendanceSessionToSupabase,
@@ -219,6 +220,8 @@ function useFamilyOpenStoreState() {
   const [longAbsenceError, setLongAbsenceError] = useState("");
   const longAbsenceRequestRef = useRef(0);
   const hasLoadedStoreRef = useRef(false);
+  const inactiveStoreGenerationRef = useRef(0);
+  const inactiveSaveRequestsRef = useRef(new Map<string, symbol>());
   const ministryGroup = useSyncExternalStore(
     subscribeMinistryGroup,
     readStoredMinistryGroup,
@@ -234,6 +237,7 @@ function useFamilyOpenStoreState() {
       }
 
       activeMinistryGroupRef.current = nextGroup;
+      inactiveStoreGenerationRef.current += 1;
       hasLoadedStoreRef.current = false;
       saveRequestIdRef.current += 1;
       setStore(createEmptyFamilyOpenStore());
@@ -251,6 +255,7 @@ function useFamilyOpenStoreState() {
     activeMinistryGroupRef.current = loadingGroup;
 
     async function loadStore() {
+      inactiveStoreGenerationRef.current += 1;
       removeLegacyLocalStore();
       hasLoadedStoreRef.current = false;
       setStore(createEmptyFamilyOpenStore());
@@ -279,6 +284,7 @@ function useFamilyOpenStoreState() {
 
     return () => {
       isCancelled = true;
+      inactiveStoreGenerationRef.current += 1;
     };
   }, [ministryGroup]);
 
@@ -359,6 +365,37 @@ function useFamilyOpenStoreState() {
     }
     return { ok: true, message: "" };
   }, [ministryGroup, refreshLongAbsence, runRemoteSave, store.children]);
+
+  const setChildInactive = useCallback(async (childId: string, checked: boolean) => {
+    if (!hasLoadedStoreRef.current || ministryGroup !== "elementary" || !store.children.some((child) => child.id === childId && child.isActive)) {
+      return { ok: false, message: "초등부 아이 정보를 찾을 수 없습니다." };
+    }
+    const requestKey = `${ministryGroup}:${childId}`;
+    if (inactiveSaveRequestsRef.current.has(requestKey)) {
+      return { ok: false, message: "비활동 상태를 저장하는 중입니다. 잠시 후 다시 시도해 주세요." };
+    }
+    const requestToken = Symbol(requestKey);
+    const storeGeneration = inactiveStoreGenerationRef.current;
+    inactiveSaveRequestsRef.current.set(requestKey, requestToken);
+    try {
+      const result = await runRemoteSave(() => setChildInactiveInSupabase(childId, checked, ministryGroup));
+      if (!result.ok) return result;
+      if (activeMinistryGroupRef.current !== ministryGroup ||
+          inactiveStoreGenerationRef.current !== storeGeneration ||
+          inactiveSaveRequestsRef.current.get(requestKey) !== requestToken) {
+        return { ok: false, message: "화면이 변경되었습니다. 아이 정보를 다시 확인해 주세요." };
+      }
+      setStore((current) => ({
+        ...current,
+        children: current.children.map((child) => child.id === childId ? { ...child, isInactive: result.isInactive } : child),
+      }));
+      return { ok: true, message: "" };
+    } finally {
+      if (inactiveSaveRequestsRef.current.get(requestKey) === requestToken) {
+        inactiveSaveRequestsRef.current.delete(requestKey);
+      }
+    }
+  }, [ministryGroup, runRemoteSave, store.children]);
 
   const saveStore = useCallback(
     (nextStore: FamilyOpenStore) => {
@@ -1010,6 +1047,7 @@ function useFamilyOpenStoreState() {
       updateChild,
       saveChildPhoto,
       setChildLongAbsence,
+      setChildInactive,
       longAbsenceError,
       refreshLongAbsence,
       updateClass,
@@ -1043,6 +1081,7 @@ function useFamilyOpenStoreState() {
       updateChild,
       saveChildPhoto,
       setChildLongAbsence,
+      setChildInactive,
       longAbsenceError,
       refreshLongAbsence,
       updateClass,

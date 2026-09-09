@@ -129,6 +129,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
     deleteChild,
     saveChildPhoto,
     setChildLongAbsence,
+    setChildInactive,
   } = useFamilyOpenStore();
   const activityLabel = getActivityLabel(ministryGroup);
   const { currentTeacherId, isAdmin, isAuthenticated } = useTeacherAuth();
@@ -156,9 +157,12 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
   const selectedClassValue =
     classId === ALL_CLASSES_VALUE || store.classes.some((item) => item.id === classId) ? classId : ALL_CLASSES_VALUE;
   const selectedClassId = selectedClassValue === ALL_CLASSES_VALUE ? undefined : selectedClassValue;
+  const hasInactiveChildrenInClass = ministryGroup === "elementary" && store.children.some(
+    (child) => child.isActive && child.isInactive && (!selectedClassId || child.classId === selectedClassId),
+  );
   const rosterChildren = useMemo(
-    () => getAttendanceRosterChildren(store, selectedClassId),
-    [selectedClassId, store],
+    () => getAttendanceRosterChildren(store, selectedClassId).filter((child) => ministryGroup !== "elementary" || !child.isInactive),
+    [ministryGroup, selectedClassId, store],
   );
   const children = useMemo(
     () => rosterChildren.filter((child) => ministryGroup !== "elementary" || includeLongAbsent || !child.isLongTermAbsent),
@@ -465,13 +469,13 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
           <>
         <section className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+            <div className="w-full">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <h2 className="text-xl font-extrabold text-almost-black">
                   {isReady ? `출석 ${presentCount} / 전체 ${children.length}` : "출석 현황"}
                 </h2>
                 {ministryGroup === "elementary" ? (
-                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
+                  <label className="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
                     <input
                       checked={includeLongAbsent}
                       className="h-5 w-5 accent-duo-green"
@@ -496,11 +500,13 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
           ) : children.length === 0 ? (
             <div className="mt-4 rounded-[12px] bg-duo-green-light p-4">
               <p className="font-bold text-almost-black">
-                {rosterChildren.length > 0 ? "장결을 제외한 아이가 없습니다. 장결포함을 체크해 명단을 확인하세요." : "이 반에는 아직 아이가 없습니다."}
+                {rosterChildren.length > 0
+                  ? "장결을 제외한 아이가 없습니다. 장결포함을 체크해 명단을 확인하세요."
+                  : hasInactiveChildrenInClass ? "출석 대상 아이가 없습니다." : "이 반에는 아직 아이가 없습니다."}
               </p>
               {rosterChildren.length === 0 ? (
                 <Link className="mt-2 inline-flex min-h-11 items-center font-extrabold text-sky-blue-text underline" href="/children">
-                  아이 추가하기
+                  {hasInactiveChildrenInClass ? "아이 목록 보기" : "아이 추가하기"}
                 </Link>
               ) : null}
             </div>
@@ -815,6 +821,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
           onDelete={() => deleteChild(selectedChild.id)}
           onPhotoAutoSave={(photoDataUrl) => saveChildPhoto(selectedChild.id, photoDataUrl)}
           onLongAbsenceChange={ministryGroup === "elementary" ? (checked) => setChildLongAbsence(selectedChild.id, checked) : undefined}
+          onInactiveChange={ministryGroup === "elementary" ? (checked) => setChildInactive(selectedChild.id, checked) : undefined}
           onSubmit={(input) => updateChild({ ...input, id: selectedChild.id })}
           submitLabel="수정 저장"
           title={`${selectedChild.name} 상세정보`}

@@ -37,6 +37,7 @@ type ChildDetailModalProps = {
   onClose: () => void;
   onDelete?: () => { ok: boolean; message: string };
   onLongAbsenceChange?: (checked: boolean) => Promise<{ ok: boolean; message: string }>;
+  onInactiveChange?: (checked: boolean) => Promise<{ ok: boolean; message: string }>;
   onPhotoAutoSave?: (photoDataUrl: string) => Promise<{ ok: boolean; message: string }>;
   onSubmit: (input: ChildDetailFormInput) => { ok: boolean; message: string };
 };
@@ -87,6 +88,7 @@ export function ChildDetailModal({
   onDelete,
   onPhotoAutoSave,
   onLongAbsenceChange,
+  onInactiveChange,
   onSubmit,
 }: ChildDetailModalProps) {
   const initialClassId = useMemo(() => child?.classId ?? "", [child?.classId]);
@@ -113,6 +115,9 @@ export function ChildDetailModal({
   const [absenceSaveState, setAbsenceSaveState] = useState<PhotoSaveState>("idle");
   const [absenceDraft, setAbsenceDraft] = useState<boolean | undefined>();
   const [absenceError, setAbsenceError] = useState("");
+  const [inactiveSaveState, setInactiveSaveState] = useState<PhotoSaveState>("idle");
+  const [inactiveDraft, setInactiveDraft] = useState<boolean | undefined>();
+  const [inactiveError, setInactiveError] = useState("");
   const [isPhotoProcessing, setIsPhotoProcessing] = useState(false);
   const [isPhotoViewerOpen, setIsPhotoViewerOpen] = useState(false);
   const [photoSaveState, setPhotoSaveState] = useState<PhotoSaveState>("idle");
@@ -246,6 +251,22 @@ export function ChildDetailModal({
     }
   }
 
+  async function saveInactive(checked: boolean) {
+    if (!onInactiveChange || inactiveSaveState === "saving") return;
+    setInactiveDraft(checked);
+    setInactiveSaveState("saving");
+    setInactiveError("");
+    try {
+      const result = await onInactiveChange(checked);
+      setInactiveSaveState(result.ok ? "saved" : "error");
+      if (result.ok) setInactiveDraft(undefined);
+      else setInactiveError(result.message);
+    } catch {
+      setInactiveSaveState("error");
+      setInactiveError("비활동 상태를 저장하지 못했습니다. 다시 시도해 주세요.");
+    }
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const result = onSubmit({
@@ -362,20 +383,20 @@ export function ChildDetailModal({
           </div>
 
           {child && onLongAbsenceChange ? (
-            <div className="col-span-2 rounded-[12px] border-2 border-cloud-gray p-3">
+            <div className={`${onInactiveChange ? "" : "col-span-2 "}min-w-0 break-keep rounded-[12px] border-2 border-cloud-gray p-3`}>
               <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base font-extrabold text-almost-black">
                 <input
                   aria-describedby="child-long-absence-help"
                   checked={absenceDraft ?? Boolean(child.isLongTermAbsent)}
-                  className="h-5 w-5 accent-[#0b79b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-blue-text"
+                  className="h-5 w-5 shrink-0 accent-[#0b79b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-blue-text"
                   disabled={!isReady || absenceSaveState === "saving"}
                   onChange={(event) => void saveLongAbsence(event.target.checked)}
                   type="checkbox"
                 />
-                장기결석 (장결)
+                장기결석
               </label>
               <p className="mt-1 text-sm font-bold leading-6 text-graphite" id="child-long-absence-help">
-                8주 연속 결석하면 자동으로 표시됩니다. 출석하거나 직접 해제하면 다시 0주부터 계산합니다.
+                8주 연속 결석하면 자동으로 표시됩니다.
               </p>
               <p className="mt-1 text-sm font-extrabold text-sky-blue-text">
                 현재 연속 결석 {child.consecutiveAbsenceWeeks ?? 0}주
@@ -388,6 +409,37 @@ export function ChildDetailModal({
                   {absenceSaveState === "error" ? (
                     <button className="mt-2 min-h-11 rounded-[12px] border-2 border-cloud-gray px-3 font-extrabold text-sky-blue-text" onClick={() => void saveLongAbsence(Boolean(absenceDraft))} type="button">
                       장결 다시 저장
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {child && onInactiveChange ? (
+            <div className={`${onLongAbsenceChange ? "" : "col-span-2 "}min-w-0 break-keep rounded-[12px] border-2 border-cloud-gray p-3`}>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base font-extrabold text-almost-black">
+                <input
+                  aria-describedby="child-inactive-help"
+                  checked={inactiveDraft ?? Boolean(child.isInactive)}
+                  className="h-5 w-5 shrink-0 accent-[#0b79b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-blue-text"
+                  disabled={!isReady || inactiveSaveState === "saving"}
+                  onChange={(event) => void saveInactive(event.target.checked)}
+                  type="checkbox"
+                />
+                비활동
+              </label>
+              <p className="mt-1 text-sm font-bold leading-6 text-graphite" id="child-inactive-help">
+                출석부에서 제외됩니다.
+              </p>
+              {inactiveSaveState !== "idle" ? (
+                <div className="mt-2 text-sm font-bold" role={inactiveSaveState === "error" ? "alert" : "status"}>
+                  <p className={inactiveSaveState === "error" ? "text-[#b3261e]" : "text-duo-green-dark"}>
+                    {inactiveSaveState === "saving" ? "비활동 상태 저장 중" : inactiveSaveState === "saved" ? "비활동 상태가 바로 저장되었습니다." : inactiveError}
+                  </p>
+                  {inactiveSaveState === "error" ? (
+                    <button className="mt-2 min-h-11 rounded-[12px] border-2 border-cloud-gray px-3 font-extrabold text-sky-blue-text" onClick={() => void saveInactive(Boolean(inactiveDraft))} type="button">
+                      비활동 다시 저장
                     </button>
                   ) : null}
                 </div>
@@ -554,7 +606,7 @@ export function ChildDetailModal({
             >
               취소
             </button>
-            <PressableButton disabled={!isReady || isPhotoBusy || absenceSaveState === "saving" || absenceSaveState === "error"} type="submit">
+            <PressableButton disabled={!isReady || isPhotoBusy || absenceSaveState === "saving" || absenceSaveState === "error" || inactiveSaveState === "saving" || inactiveSaveState === "error"} type="submit">
               {submitLabel}
             </PressableButton>
           </div>
@@ -562,7 +614,7 @@ export function ChildDetailModal({
           {child && onDelete ? (
             <button
               className="col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-[12px] border-2 border-[#ffc3bd] bg-[#fff4f2] px-4 text-base font-extrabold text-[#b3261e]"
-              disabled={!isReady || isPhotoSaving || absenceSaveState === "saving"}
+              disabled={!isReady || isPhotoSaving || absenceSaveState === "saving" || inactiveSaveState === "saving"}
               onClick={handleDelete}
               type="button"
             >

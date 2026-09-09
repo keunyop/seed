@@ -64,7 +64,7 @@ export function LongAbsenceChart({ totalCount, longAbsentCount, onSelect }: Long
         <div className="grid w-full max-w-72 gap-2">
           <div className="flex min-h-12 items-center gap-3 px-3">
             <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full bg-duo-green" />
-            <span className="flex-1 text-sm font-bold text-charcoal">장결 제외</span>
+            <span className="flex-1 text-sm font-bold text-charcoal">활동</span>
             <span className="text-lg font-extrabold tabular-nums text-almost-black">{otherCount}명</span>
           </div>
           <button
@@ -80,9 +80,9 @@ export function LongAbsenceChart({ totalCount, longAbsentCount, onSelect }: Long
             <span className="text-lg font-extrabold tabular-nums text-sky-blue-text">{longAbsentCount}명</span>
             <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-blue-text" />
           </button>
-          <p className="px-3 text-xs font-bold leading-relaxed text-graphite">
-            {totalCount === 0 ? "등록된 아이가 없습니다." : "장결을 누르면 아이 명단을 볼 수 있어요."}
-          </p>
+          {totalCount === 0 ? (
+            <p className="px-3 text-xs font-bold leading-relaxed text-graphite">등록된 아이가 없습니다.</p>
+          ) : null}
         </div>
       </div>
     </section>

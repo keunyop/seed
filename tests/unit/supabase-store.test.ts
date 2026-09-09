@@ -12,6 +12,7 @@ import {
   setAttendanceMemoAcknowledgementWithClient,
   saveFamilyOpenStoreWithClient,
   setChildLongAbsenceWithClient,
+  setChildInactiveWithClient,
   loadChildLongAbsenceStatesWithClient,
 } from "@/lib/family/supabase-store";
 import type { AttendanceSession, FamilyOpenStore } from "@/lib/family/types";
@@ -385,12 +386,45 @@ describe("long absence persistence", () => {
     const { client, mutations } = createSupabaseClientMock();
     const store: FamilyOpenStore = {
       version: 1, teachers: [], classes: [], attendanceMemos: [],
-      children: [{ id: "child-1", name: "김새싹", classId: "", isActive: true, isLongTermAbsent: true, consecutiveAbsenceWeeks: 8 }],
+      children: [{ id: "child-1", name: "김새싹", classId: "", isActive: true, isInactive: true, isLongTermAbsent: true, consecutiveAbsenceWeeks: 8 }],
       attendanceByDate: { "2026-09-06": { sessionDate: "2026-09-06", records: { "child-1": { status: "present", qtCompleted: false } }, note: "", savedAt: "" } },
     };
     expect((await saveFamilyOpenStoreWithClient(client, store)).ok).toBe(true);
     expect(mutations.filter((mutation) => mutation.table === "attendance_records" || mutation.table === "attendance_sessions")).toEqual([]);
     const payload = mutations.find((mutation) => mutation.table === "children" && mutation.operation === "upsert")?.value;
-    expect(JSON.stringify(payload)).not.toMatch(/long_absence|isLongTermAbsent|consecutiveAbsenceWeeks/);
+    expect(JSON.stringify(payload)).not.toMatch(/is_inactive|isInactive|long_absence|isLongTermAbsent|consecutiveAbsenceWeeks/);
+  });
+});
+
+
+describe("inactive child persistence", () => {
+  it.each([true, false])("saves only the dedicated state and validates the returned child: %s", async (checked) => {
+    const rpc = vi.fn().mockResolvedValue({ data: [{ child_id: "child-1", is_inactive: checked }], error: null });
+    const client = { rpc } as unknown as Parameters<typeof setChildInactiveWithClient>[0];
+    expect(await setChildInactiveWithClient(client, "child-1", checked)).toEqual({ ok: true, message: "", isInactive: checked });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("set_child_inactive", { p_child_id: "child-1", p_is_inactive: checked });
+  });
+
+  it("rejects AWANA, blank IDs and invalid values before making requests", async () => {
+    const rpc = vi.fn();
+    const client = { rpc } as unknown as Parameters<typeof setChildInactiveWithClient>[0];
+    expect((await setChildInactiveWithClient(client, "child-1", true, "awana")).ok).toBe(false);
+    expect((await setChildInactiveWithClient(client, " ", true)).ok).toBe(false);
+    expect((await setChildInactiveWithClient(client, "child-1", null as unknown as boolean)).ok).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([null, [], [{ child_id: "other", is_inactive: true }], [{ child_id: "child-1", is_inactive: "true" }]].map((data) => ({ data })))("rejects missing or invalid responses: %j", async ({ data }) => {
+    const rpc = vi.fn().mockResolvedValue({ data, error: null });
+    const client = { rpc } as unknown as Parameters<typeof setChildInactiveWithClient>[0];
+    expect((await setChildInactiveWithClient(client, "child-1", true)).ok).toBe(false);
+  });
+
+  it("does not expose raw database details on failure", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "private database detail" } });
+    const client = { rpc } as unknown as Parameters<typeof setChildInactiveWithClient>[0];
+    const result = await setChildInactiveWithClient(client, "child-1", true);
+    expect(result.ok).toBe(false);
+    expect(result.message).not.toContain("private database detail");
   });
 });

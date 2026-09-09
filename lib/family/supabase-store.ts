@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { longAbsenceStatesSchema, applyLongAbsenceStates, type ChildLongAbsenceState } from "@/lib/family/long-absence";
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -113,6 +114,7 @@ function mapChild(row: ChildRow, parentsByChildId: Map<string, ParentContact[]>)
     registeredAt: fromNullableText(row.registered_at),
     notes: fromNullableText(row.notes),
     isActive: row.is_active,
+    isInactive: row.is_inactive ?? false,
   };
 }
 
@@ -783,6 +785,45 @@ export async function setChildLongAbsenceInSupabase(
   const supabase = createFamilyOpenSupabaseClient();
   if (!supabase) return { ok: false, message: "Supabase 환경변수가 설정되지 않았습니다." };
   return setChildLongAbsenceWithClient(supabase, childId, checked, ministryGroup);
+}
+
+const childInactiveStateSchema = z.array(z.object({
+  child_id: z.string().min(1),
+  is_inactive: z.boolean(),
+})).length(1);
+
+type ChildInactiveResult =
+  | { ok: true; message: ""; isInactive: boolean }
+  | { ok: false; message: string };
+
+export async function setChildInactiveWithClient(
+  supabase: FamilySupabaseClient,
+  childId: string,
+  checked: boolean,
+  ministryGroup: MinistryGroup = DEFAULT_MINISTRY_GROUP,
+): Promise<ChildInactiveResult> {
+  if (ministryGroup !== "elementary" || !childId.trim() || typeof checked !== "boolean") {
+    return { ok: false, message: "초등부 아이의 비활동 상태만 변경할 수 있습니다." };
+  }
+  const { data, error } = await supabase.rpc("set_child_inactive", {
+    p_child_id: childId,
+    p_is_inactive: checked,
+  });
+  const parsed = childInactiveStateSchema.safeParse(data);
+  if (error || !parsed.success || parsed.data[0].child_id !== childId) {
+    return { ok: false, message: "비활동 상태를 저장하지 못했습니다. 다시 시도해 주세요." };
+  }
+  return { ok: true, message: "", isInactive: parsed.data[0].is_inactive };
+}
+
+export async function setChildInactiveInSupabase(
+  childId: string,
+  checked: boolean,
+  ministryGroup: MinistryGroup,
+): Promise<ChildInactiveResult> {
+  const supabase = createFamilyOpenSupabaseClient();
+  if (!supabase) return { ok: false, message: "Supabase 환경변수가 설정되지 않았습니다." };
+  return setChildInactiveWithClient(supabase, childId, checked, ministryGroup);
 }
 
 export async function loadFamilyOpenStoreFromSupabase(

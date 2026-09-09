@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ChildAvatar } from "@/components/domain/child-avatar";
 import { AttendanceDiamondProgress } from "@/components/domain/attendance-diamond-progress";
@@ -62,11 +63,18 @@ export function MonthlyAttendanceOverview({
     if (isAllDates) {
       return getAllAttendanceOverview(store, classId, AWANA_START_DATE);
     }
-    const filteredStore = includeLongAbsent
-      ? store
-      : { ...store, children: store.children.filter((child) => !child.isLongTermAbsent) };
+    const filteredStore = {
+      ...store,
+      children: store.children.filter((child) => !child.isInactive && (includeLongAbsent || !child.isLongTermAbsent)),
+    };
     return getMonthlyAttendanceOverview(filteredStore, classId, monthValue);
   }, [classId, includeLongAbsent, isAllDates, monthValue, store]);
+  const hasHiddenLongAbsentChildren = !isAllDates && !includeLongAbsent && store.children.some(
+    (child) => child.isActive && !child.isInactive && child.isLongTermAbsent && (!classId || child.classId === classId),
+  );
+  const hasInactiveChildrenInClass = !isAllDates && store.children.some(
+    (child) => child.isActive && child.isInactive && (!classId || child.classId === classId),
+  );
   const [drafts, setDrafts] = useState<Record<string, AttendanceRecord>>({});
   const [saveStates, setSaveStates] = useState<Record<string, RecordSaveState>>({});
 
@@ -152,7 +160,7 @@ export function MonthlyAttendanceOverview({
               {isAllDates ? '아이별 전체 현황' : '아이별 월간 현황'}
             </h2>
             {!isAllDates ? (
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
+              <label className="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
                 <input
                   checked={includeLongAbsent}
                   className="h-5 w-5 accent-duo-green"
@@ -170,10 +178,15 @@ export function MonthlyAttendanceOverview({
         {overview.children.length === 0 ? (
           <div className="mt-4 rounded-[12px] bg-duo-green-light p-4">
             <p className="font-bold text-almost-black">
-              {!isAllDates && !includeLongAbsent && store.children.some((child) => child.isActive && child.isLongTermAbsent && (!classId || child.classId === classId))
+              {hasHiddenLongAbsentChildren
                 ? "장결을 제외한 아이가 없습니다. 장결포함을 체크해 명단을 확인하세요."
-                : "이 반에는 확인할 아이가 없습니다."}
+                : hasInactiveChildrenInClass ? "출석 대상 아이가 없습니다." : "이 반에는 확인할 아이가 없습니다."}
             </p>
+            {!hasHiddenLongAbsentChildren && hasInactiveChildrenInClass ? (
+              <Link className="mt-2 inline-flex min-h-11 items-center font-extrabold text-sky-blue-text underline" href="/children">
+                아이 목록 보기
+              </Link>
+            ) : null}
           </div>
         ) : null}
         <div className="mt-4 grid grid-cols-1 gap-3">

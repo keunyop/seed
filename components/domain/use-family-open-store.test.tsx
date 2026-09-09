@@ -10,6 +10,7 @@ const remote = vi.hoisted(() => ({
   loadFamilyOpenStoreFromSupabase: vi.fn(),
   loadChildLongAbsenceStatesFromSupabase: vi.fn(),
   setChildLongAbsenceInSupabase: vi.fn(),
+  setChildInactiveInSupabase: vi.fn(),
   saveFamilyOpenStoreToSupabase: vi.fn(),
   saveAttendanceRecordToSupabase: vi.fn(),
   saveAttendanceRecordNoteToSupabase: vi.fn(),
@@ -94,11 +95,13 @@ describe("long absence store integration", () => {
       expect(result.current.addTeacher({ name: "새 교사", classId: "", birthMonth: 1, birthDay: 1 }).ok).toBe(false);
       expect((await result.current.saveAttendanceRecord("2026-09-06", "child-1", { status: "present", qtCompleted: false })).ok).toBe(false);
       expect((await result.current.setChildLongAbsence("child-1", true)).ok).toBe(false);
+      expect((await result.current.setChildInactive("child-1", true)).ok).toBe(false);
     });
     expect(result.current.store).toEqual(createEmptyFamilyOpenStore());
     expect(remote.saveFamilyOpenStoreToSupabase).not.toHaveBeenCalled();
     expect(remote.saveAttendanceRecordToSupabase).not.toHaveBeenCalled();
     expect(remote.setChildLongAbsenceInSupabase).not.toHaveBeenCalled();
+    expect(remote.setChildInactiveInSupabase).not.toHaveBeenCalled();
   });
 
   it("reloads the current server state when attendance overtakes a manual response", async () => {
@@ -200,5 +203,111 @@ describe("long absence store integration", () => {
     );
     expect(result.current.store.children[0]?.isLongTermAbsent).toBe(true);
     expect(result.current.store.children[0]?.registeredAt).toBeUndefined();
+  });
+});
+
+describe("inactive child store integration", () => {
+  it("updates only inactive state after success, preserving long absence and profile", async () => {
+    remote.loadFamilyOpenStoreFromSupabase.mockResolvedValue({ ok: true, store: createStore(true) });
+    remote.setChildInactiveInSupabase.mockResolvedValue({ ok: true, message: "", isInactive: true });
+    const { result } = renderHook(() => useFamilyOpenStore(), { wrapper });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    const before = result.current.store.children[0];
+    await act(async () => { expect((await result.current.setChildInactive("child-1", true)).ok).toBe(true); });
+    expect(result.current.store.children[0]).toEqual({ ...before, isInactive: true });
+    expect(remote.setChildInactiveInSupabase).toHaveBeenCalledExactlyOnceWith("child-1", true, "elementary");
+    expect(remote.saveFamilyOpenStoreToSupabase).not.toHaveBeenCalled();
+    remote.setChildInactiveInSupabase.mockResolvedValue({ ok: true, message: "", isInactive: false });
+    await act(async () => { await result.current.setChildInactive("child-1", false); });
+    expect(result.current.store.children[0]).toEqual({ ...before, isInactive: false });
+  });
+
+  it("keeps the last saved state after failure and allows retry", async () => {
+    remote.setChildInactiveInSupabase.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useFamilyOpenStore(), { wrapper });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await act(async () => { expect((await result.current.setChildInactive("child-1", true)).ok).toBe(false); });
+    expect(result.current.store.children[0].isInactive).toBeUndefined();
+    expect(result.current.saveState).toBe("error");
+    remote.setChildInactiveInSupabase.mockResolvedValue({ ok: true, message: "", isInactive: true });
+    await act(async () => { expect((await result.current.setChildInactive("child-1", true)).ok).toBe(true); });
+    expect(result.current.store.children[0].isInactive).toBe(true);
+  });
+});
+
+describe("inactive save concurrency", () => {
+  it.each([true, false])("blocks a duplicate write until the pending request settles (success: %s)", async (succeeds) => {
+    const pending = deferred<{ ok: boolean; message: string; isInactive?: boolean }>();
+    remote.setChildInactiveInSupabase.mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ ok: true, message: "", isInactive: false });
+    const { result } = renderHook(() => useFamilyOpenStore(), { wrapper });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+
+    let firstSave!: Promise<{ ok: boolean; message: string }>;
+    act(() => { firstSave = result.current.setChildInactive("child-1", true); });
+    await act(async () => {
+      expect(await result.current.setChildInactive("child-1", false)).toMatchObject({ ok: false, message: expect.stringContaining("잠시 후") });
+    });
+    expect(remote.setChildInactiveInSupabase).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending.resolve(succeeds ? { ok: true, message: "", isInactive: true } : { ok: false, message: "연결 실패" });
+      expect((await firstSave).ok).toBe(succeeds);
+    });
+    await act(async () => { expect((await result.current.setChildInactive("child-1", false)).ok).toBe(true); });
+    expect(remote.setChildInactiveInSupabase).toHaveBeenCalledTimes(2);
+    expect(result.current.store.children[0].isInactive).toBe(false);
+  });
+
+  it("invalidates an old response across a group round trip and keeps the pending child locked", async () => {
+    const pending = deferred<{ ok: boolean; message: string; isInactive: boolean }>();
+    remote.setChildInactiveInSupabase.mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ ok: true, message: "", isInactive: false });
+    const reloadedStore = createStore();
+    reloadedStore.children[0] = { ...reloadedStore.children[0], name: "다시 불러온 이름", isInactive: true };
+    const awanaStore = { ...createEmptyFamilyOpenStore(), children: [{ id: "child-awana", name: "AWANA 아이", classId: "", isActive: true }] };
+    remote.loadFamilyOpenStoreFromSupabase
+      .mockResolvedValueOnce({ ok: true, store: createStore() })
+      .mockResolvedValueOnce({ ok: true, store: awanaStore })
+      .mockResolvedValueOnce({ ok: true, store: reloadedStore });
+    const { result } = renderHook(() => useFamilyOpenStore(), { wrapper });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+
+    let oldSave!: Promise<{ ok: boolean; message: string }>;
+    act(() => { oldSave = result.current.setChildInactive("child-1", false); });
+    act(() => { result.current.setMinistryGroup("awana"); });
+    await waitFor(() => expect(result.current.store).toEqual(awanaStore));
+    act(() => { result.current.setMinistryGroup("elementary"); });
+    await waitFor(() => expect(result.current.store).toEqual(reloadedStore));
+    await act(async () => { expect((await result.current.setChildInactive("child-1", true)).ok).toBe(false); });
+    expect(remote.setChildInactiveInSupabase).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending.resolve({ ok: true, message: "", isInactive: false });
+      expect((await oldSave).ok).toBe(false);
+    });
+    expect(result.current.store).toEqual(reloadedStore);
+    await act(async () => { expect((await result.current.setChildInactive("child-1", false)).ok).toBe(true); });
+    expect(result.current.store.children[0]).toEqual({ ...reloadedStore.children[0], isInactive: false });
+    expect(remote.setChildInactiveInSupabase).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets another child save while the first child request is pending", async () => {
+    const pending = deferred<{ ok: boolean; message: string; isInactive: boolean }>();
+    const store = createStore();
+    store.children.push({ id: "child-2", name: "두 번째 아이", classId: "", isActive: true });
+    remote.loadFamilyOpenStoreFromSupabase.mockResolvedValue({ ok: true, store });
+    remote.setChildInactiveInSupabase.mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ ok: true, message: "", isInactive: true });
+    const { result } = renderHook(() => useFamilyOpenStore(), { wrapper });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+
+    let firstSave!: Promise<{ ok: boolean; message: string }>;
+    act(() => { firstSave = result.current.setChildInactive("child-1", true); });
+    await act(async () => { expect((await result.current.setChildInactive("child-2", true)).ok).toBe(true); });
+    expect(result.current.store.children[1].isInactive).toBe(true);
+    await act(async () => {
+      pending.resolve({ ok: true, message: "", isInactive: true });
+      expect((await firstSave).ok).toBe(true);
+    });
+    expect(result.current.store.children.every((child) => child.isInactive)).toBe(true);
   });
 });

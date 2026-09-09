@@ -85,6 +85,7 @@ export function ReportsClient() {
     updateChild,
     saveChildPhoto,
     setChildLongAbsence,
+    setChildInactive,
     setAttendanceMemoAcknowledged,
   } = useFamilyOpenStore();
   const activityLabel = getActivityLabel(ministryGroup);
@@ -162,7 +163,7 @@ export function ReportsClient() {
       ),
     [store],
   );
-  const activeChildren = useMemo(() => store.children.filter((child) => child.isActive), [store.children]);
+  const activeChildren = useMemo(() => store.children.filter((child) => child.isActive && !child.isInactive), [store.children]);
   const longAbsentChildren = useMemo(
     () => sortChildrenForRoster(activeChildren.filter((child) => child.isLongTermAbsent), store.classes, "class"),
     [activeChildren, store.classes],
@@ -554,6 +555,7 @@ export function ReportsClient() {
           isReady={isReady}
           onClose={() => setSelectedChildId(null)}
           onLongAbsenceChange={ministryGroup === "elementary" ? (checked) => setChildLongAbsence(selectedChild.id, checked) : undefined}
+          onInactiveChange={ministryGroup === "elementary" ? (checked) => setChildInactive(selectedChild.id, checked) : undefined}
           onPhotoAutoSave={(photoDataUrl) => saveChildPhoto(selectedChild.id, photoDataUrl)}
           onSubmit={(input) => updateChild({ id: selectedChild.id, ...input })}
           submitLabel="수정 저장"

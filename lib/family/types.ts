@@ -43,6 +43,7 @@ export type FamilyChild = {
   address?: string;
   email?: string;
   registeredAt?: string;
+  isInactive?: boolean;
   isLongTermAbsent?: boolean;
   consecutiveAbsenceWeeks?: number;
   longAbsenceAsOfDate?: string;

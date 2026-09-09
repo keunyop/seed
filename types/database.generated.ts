@@ -186,6 +186,7 @@ export type Database = {
           long_absence_reset_on: string | null;
           notes: string | null;
           is_active: boolean;
+          is_inactive: boolean;
           sort_order: number;
           created_at: string;
           updated_at: string;
@@ -210,6 +211,7 @@ export type Database = {
           long_absence_reset_on?: string | null;
           notes?: string | null;
           is_active?: boolean;
+          is_inactive?: boolean;
           sort_order?: number;
           created_at?: string;
           updated_at?: string;
@@ -234,6 +236,7 @@ export type Database = {
           long_absence_reset_on?: string | null;
           notes?: string | null;
           is_active?: boolean;
+          is_inactive?: boolean;
           sort_order?: number;
           created_at?: string;
           updated_at?: string;
@@ -375,6 +378,10 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      set_child_inactive: {
+        Args: { p_child_id: string; p_is_inactive: boolean };
+        Returns: { child_id: string; is_inactive: boolean }[];
+      };
       get_child_long_absence_states: {
         Args: { p_child_id?: string | null };
         Returns: {

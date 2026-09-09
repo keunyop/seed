@@ -37,7 +37,7 @@ function getParentNamesLabel(child: FamilyChild) {
 }
 
 export function ChildrenClient() {
-  const { store, isReady, ministryGroup, addChild, updateChild, deleteChild, saveChildPhoto, setChildLongAbsence } = useFamilyOpenStore();
+  const { store, isReady, ministryGroup, addChild, updateChild, deleteChild, saveChildPhoto, setChildLongAbsence, setChildInactive } = useFamilyOpenStore();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const selectedChild = store.children.find((child) => child.id === selectedChildId) ?? null;
@@ -56,7 +56,10 @@ export function ChildrenClient() {
         return matchesClass && matchesName && matchesLongAbsence;
       });
 
-      return sortChildrenForRoster(filtered, store.classes, sortMode);
+      const sorted = sortChildrenForRoster(filtered, store.classes, sortMode);
+      return ministryGroup === "elementary"
+        ? sorted.sort((first, second) => Number(Boolean(first.isInactive)) - Number(Boolean(second.isInactive)))
+        : sorted;
     },
     [activeChildren, filterClassId, ministryGroup, normalizedNameFilter, onlyLongAbsent, sortMode, store.classes],
   );
@@ -138,10 +141,10 @@ export function ChildrenClient() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <h2 className="flex items-center gap-2 text-xl font-extrabold text-almost-black">
               <Baby aria-hidden="true" className="h-5 w-5 text-sky-blue-text" />
-              등록된 아이 {isReady ? `${filteredChildren.length}명` : ""}
+              등록된 아이 {isReady ? `${filteredChildren.filter((child) => ministryGroup !== "elementary" || !child.isInactive).length}명` : ""}
             </h2>
             {ministryGroup === "elementary" ? (
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
+              <label className="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
                 <input
                   checked={onlyLongAbsent}
                   className="h-5 w-5 accent-duo-green"
@@ -176,6 +179,11 @@ export function ChildrenClient() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-lg font-extrabold text-almost-black">{child.name}</h3>
+                        {ministryGroup === "elementary" && child.isInactive ? (
+                          <span className="rounded-full bg-cloud-gray/60 px-2 py-1 text-xs font-extrabold text-charcoal">
+                            비활동
+                          </span>
+                        ) : null}
                         {ministryGroup === "elementary" && child.isLongTermAbsent ? (
                           <span aria-label="장기결석" className="rounded-full bg-sky-blue/10 px-2 py-1 text-xs font-extrabold text-sky-blue-text">
                             장결
@@ -216,6 +224,7 @@ export function ChildrenClient() {
           onDelete={() => deleteChild(selectedChild.id)}
           onPhotoAutoSave={(photoDataUrl) => saveChildPhoto(selectedChild.id, photoDataUrl)}
           onLongAbsenceChange={ministryGroup === "elementary" ? (checked) => setChildLongAbsence(selectedChild.id, checked) : undefined}
+          onInactiveChange={ministryGroup === "elementary" ? (checked) => setChildInactive(selectedChild.id, checked) : undefined}
           onSubmit={(input) => updateChild({ ...input, id: selectedChild.id })}
           submitLabel="수정 저장"
           title={`${selectedChild.name} 상세정보`}
