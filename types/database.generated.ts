@@ -181,6 +181,9 @@ export type Database = {
           address: string | null;
           email: string | null;
           registered_at: string | null;
+          long_absence_manual: boolean;
+          long_absence_marked_on: string | null;
+          long_absence_reset_on: string | null;
           notes: string | null;
           is_active: boolean;
           sort_order: number;
@@ -202,6 +205,9 @@ export type Database = {
           address?: string | null;
           email?: string | null;
           registered_at?: string | null;
+          long_absence_manual?: boolean;
+          long_absence_marked_on?: string | null;
+          long_absence_reset_on?: string | null;
           notes?: string | null;
           is_active?: boolean;
           sort_order?: number;
@@ -223,6 +229,9 @@ export type Database = {
           address?: string | null;
           email?: string | null;
           registered_at?: string | null;
+          long_absence_manual?: boolean;
+          long_absence_marked_on?: string | null;
+          long_absence_reset_on?: string | null;
           notes?: string | null;
           is_active?: boolean;
           sort_order?: number;
@@ -365,7 +374,26 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      get_child_long_absence_states: {
+        Args: { p_child_id?: string | null };
+        Returns: {
+          child_id: string;
+          is_long_term_absent: boolean;
+          consecutive_absence_weeks: number;
+          as_of_date: string;
+        }[];
+      };
+      set_child_long_absence: {
+        Args: { p_child_id: string; p_is_long_term_absent: boolean };
+        Returns: {
+          child_id: string;
+          is_long_term_absent: boolean;
+          consecutive_absence_weeks: number;
+          as_of_date: string;
+        }[];
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

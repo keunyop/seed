@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Baby, Plus, Search } from "lucide-react";
+import { LongAbsenceNotice } from "@/components/domain/long-absence-notice";
 import { ChildAvatar } from "@/components/domain/child-avatar";
 import { BottomNavigation } from "@/components/layout/bottom-navigation";
 import { ChildDetailModal } from "@/components/domain/child-detail-modal";
@@ -36,9 +37,11 @@ function getParentNamesLabel(child: FamilyChild) {
 }
 
 export function ChildrenClient() {
-  const { store, isReady, addChild, updateChild, deleteChild, saveChildPhoto } = useFamilyOpenStore();
+  const { store, isReady, ministryGroup, addChild, updateChild, deleteChild, saveChildPhoto, setChildLongAbsence } = useFamilyOpenStore();
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [selectedChild, setSelectedChild] = useState<FamilyChild | null>(null);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
+  const selectedChild = store.children.find((child) => child.id === selectedChildId) ?? null;
+  const [onlyLongAbsent, setOnlyLongAbsent] = useState(false);
   const [filterClassId, setFilterClassId] = useState("all");
   const [nameFilter, setNameFilter] = useState("");
   const [sortMode, setSortMode] = useState<ChildrenSortMode>("name");
@@ -49,12 +52,13 @@ export function ChildrenClient() {
       const filtered = activeChildren.filter((child) => {
         const matchesClass = filterClassId === "all" || child.classId === filterClassId;
         const matchesName = !normalizedNameFilter || child.name.toLocaleLowerCase("ko-KR").includes(normalizedNameFilter);
-        return matchesClass && matchesName;
+        const matchesLongAbsence = ministryGroup !== "elementary" || !onlyLongAbsent || child.isLongTermAbsent;
+        return matchesClass && matchesName && matchesLongAbsence;
       });
 
       return sortChildrenForRoster(filtered, store.classes, sortMode);
     },
-    [activeChildren, filterClassId, normalizedNameFilter, sortMode, store.classes],
+    [activeChildren, filterClassId, ministryGroup, normalizedNameFilter, onlyLongAbsent, sortMode, store.classes],
   );
 
   return (
@@ -73,6 +77,7 @@ export function ChildrenClient() {
             </PressableButton>
           </div>
         </header>
+        <LongAbsenceNotice />
 
         <section className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -130,10 +135,24 @@ export function ChildrenClient() {
         </section>
 
         <section className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
-          <h2 className="flex items-center gap-2 text-xl font-extrabold text-almost-black">
-            <Baby aria-hidden="true" className="h-5 w-5 text-sky-blue-text" />
-            등록된 아이 {isReady ? `${filteredChildren.length}명` : ""}
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h2 className="flex items-center gap-2 text-xl font-extrabold text-almost-black">
+              <Baby aria-hidden="true" className="h-5 w-5 text-sky-blue-text" />
+              등록된 아이 {isReady ? `${filteredChildren.length}명` : ""}
+            </h2>
+            {ministryGroup === "elementary" ? (
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
+                <input
+                  checked={onlyLongAbsent}
+                  className="h-5 w-5 accent-duo-green"
+                  disabled={!isReady}
+                  onChange={(event) => setOnlyLongAbsent(event.target.checked)}
+                  type="checkbox"
+                />
+                장결
+              </label>
+            ) : null}
+          </div>
           {!isReady ? (
             <div className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4" role="status">
               <p className="font-bold text-graphite">아이 명단을 불러오는 중입니다.</p>
@@ -150,12 +169,19 @@ export function ChildrenClient() {
                   <button
                     className="flex gap-3 rounded-[12px] border-2 border-cloud-gray p-4 text-left transition hover:border-duo-green focus-visible:border-sky-blue"
                     key={child.id}
-                    onClick={() => setSelectedChild(child)}
+                    onClick={() => setSelectedChildId(child.id)}
                     type="button"
                   >
                     <ChildAvatar gender={child.gender} name={child.name} photoDataUrl={child.photoDataUrl} />
                     <div className="min-w-0">
-                      <h3 className="text-lg font-extrabold text-almost-black">{child.name}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-extrabold text-almost-black">{child.name}</h3>
+                        {ministryGroup === "elementary" && child.isLongTermAbsent ? (
+                          <span aria-label="장기결석" className="rounded-full bg-sky-blue/10 px-2 py-1 text-xs font-extrabold text-sky-blue-text">
+                            장결
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="mt-1 text-sm font-bold text-graphite">
                         {childClass?.name ?? "반 미지정"} · {formatChildBirthDate(child)} · {getGenderLabel(child.gender)}
                       </p>
@@ -186,9 +212,10 @@ export function ChildrenClient() {
           child={selectedChild}
           classes={store.classes}
           isReady={isReady}
-          onClose={() => setSelectedChild(null)}
+          onClose={() => setSelectedChildId(null)}
           onDelete={() => deleteChild(selectedChild.id)}
           onPhotoAutoSave={(photoDataUrl) => saveChildPhoto(selectedChild.id, photoDataUrl)}
+          onLongAbsenceChange={ministryGroup === "elementary" ? (checked) => setChildLongAbsence(selectedChild.id, checked) : undefined}
           onSubmit={(input) => updateChild({ ...input, id: selectedChild.id })}
           submitLabel="수정 저장"
           title={`${selectedChild.name} 상세정보`}

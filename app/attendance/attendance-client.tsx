@@ -3,6 +3,7 @@
 import { Check, Info, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { LongAbsenceNotice } from "@/components/domain/long-absence-notice";
 import { ChildAvatar } from "@/components/domain/child-avatar";
 import { AttendanceDiamondProgress } from "@/components/domain/attendance-diamond-progress";
 import { MonthlyAttendanceOverview } from "@/components/domain/monthly-attendance-overview";
@@ -24,7 +25,7 @@ import {
   getTeacherNameOrUnknown,
 } from "@/lib/family/stats";
 import { cn } from "@/lib/utils";
-import type { AttendanceRecord, FamilyChild } from "@/lib/family/types";
+import type { AttendanceRecord } from "@/lib/family/types";
 import {
   AWANA_START_DATE,
   getActivityLabel,
@@ -127,6 +128,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
     updateChild,
     deleteChild,
     saveChildPhoto,
+    setChildLongAbsence,
   } = useFamilyOpenStore();
   const activityLabel = getActivityLabel(ministryGroup);
   const { currentTeacherId, isAdmin, isAuthenticated } = useTeacherAuth();
@@ -141,7 +143,9 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
   const [viewMode, setViewMode] = useState<AttendanceViewMode>("daily");
   const [monthValue, setMonthValue] = useState(() => getLocalIsoDate().slice(0, 7));
   const [classId, setClassId] = useState(initialClassId ?? ALL_CLASSES_VALUE);
-  const [selectedChild, setSelectedChild] = useState<FamilyChild | null>(null);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
+  const selectedChild = store.children.find((child) => child.id === selectedChildId) ?? null;
+  const [includeLongAbsent, setIncludeLongAbsent] = useState(false);
   const [recordSaveStateByChildId, setRecordSaveStateByChildId] = useState<Record<string, RecordSaveState>>({});
   const [noteSaveStateByChildId, setNoteSaveStateByChildId] = useState<Record<string, RecordSaveState>>({});
   const [isSavingMemo, setIsSavingMemo] = useState(false);
@@ -152,9 +156,13 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
   const selectedClassValue =
     classId === ALL_CLASSES_VALUE || store.classes.some((item) => item.id === classId) ? classId : ALL_CLASSES_VALUE;
   const selectedClassId = selectedClassValue === ALL_CLASSES_VALUE ? undefined : selectedClassValue;
-  const children = useMemo(
+  const rosterChildren = useMemo(
     () => getAttendanceRosterChildren(store, selectedClassId),
     [selectedClassId, store],
+  );
+  const children = useMemo(
+    () => rosterChildren.filter((child) => ministryGroup !== "elementary" || includeLongAbsent || !child.isLongTermAbsent),
+    [includeLongAbsent, ministryGroup, rosterChildren],
   );
   const classNameById = useMemo(() => new Map(store.classes.map((item) => [item.id, item.name])), [store.classes]);
   const session = useMemo(() => getSession(store, sessionDate), [sessionDate, store]);
@@ -442,10 +450,13 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
             </label>
           </div>
         </header>
+        <LongAbsenceNotice />
 
         {viewMode === "monthly" ? (
           <MonthlyAttendanceOverview
             classId={selectedClassId}
+            includeLongAbsent={includeLongAbsent}
+            onIncludeLongAbsentChange={setIncludeLongAbsent}
             isReady={isReady}
             monthValue={monthValue}
             onOpenDate={openDailyDate}
@@ -455,9 +466,23 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
         <section className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-xl font-extrabold text-almost-black">
-                {isReady ? `출석 ${presentCount} / 전체 ${children.length}` : "출석 현황"}
-              </h2>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h2 className="text-xl font-extrabold text-almost-black">
+                  {isReady ? `출석 ${presentCount} / 전체 ${children.length}` : "출석 현황"}
+                </h2>
+                {ministryGroup === "elementary" ? (
+                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
+                    <input
+                      checked={includeLongAbsent}
+                      className="h-5 w-5 accent-duo-green"
+                      disabled={isContextLocked}
+                      onChange={(event) => setIncludeLongAbsent(event.target.checked)}
+                      type="checkbox"
+                    />
+                    장결포함
+                  </label>
+                ) : null}
+              </div>
               <p className="mt-1 text-sm font-bold text-graphite">
                 {isReady ? `미출석 ${notPresentCount}명` : "출석 데이터를 불러오는 중입니다."}
               </p>
@@ -470,10 +495,14 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
             </div>
           ) : children.length === 0 ? (
             <div className="mt-4 rounded-[12px] bg-duo-green-light p-4">
-              <p className="font-bold text-almost-black">이 반에는 아직 아이가 없습니다.</p>
-              <Link className="mt-2 inline-flex font-extrabold text-sky-blue-text underline" href="/children">
-                아이 추가하기
-              </Link>
+              <p className="font-bold text-almost-black">
+                {rosterChildren.length > 0 ? "장결을 제외한 아이가 없습니다. 장결포함을 체크해 명단을 확인하세요." : "이 반에는 아직 아이가 없습니다."}
+              </p>
+              {rosterChildren.length === 0 ? (
+                <Link className="mt-2 inline-flex min-h-11 items-center font-extrabold text-sky-blue-text underline" href="/children">
+                  아이 추가하기
+                </Link>
+              ) : null}
             </div>
           ) : (
             <div className="mt-4 grid grid-cols-1 gap-3">
@@ -499,6 +528,11 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                           <div className="flex min-w-0 items-center gap-2">
                             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                               <h3 className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
+                              {ministryGroup === "elementary" && child.isLongTermAbsent ? (
+                                <span aria-label="장기결석" className="rounded-full bg-sky-blue/10 px-2 py-1 text-xs font-extrabold text-sky-blue-text">
+                                  장결
+                                </span>
+                              ) : null}
                               {ministryGroup === "awana" ? (
                                 <AttendanceDiamondProgress childName={child.name} progress={diamondProgress} />
                               ) : null}
@@ -506,7 +540,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                             <button
                               aria-label={`${child.name} 상세정보`}
                               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sky-blue-text transition-colors hover:bg-sky-blue/10"
-                              onClick={() => setSelectedChild(child)}
+                              onClick={() => setSelectedChildId(child.id)}
                               type="button"
                             >
                               <Info aria-hidden="true" className="h-4 w-4" />
@@ -777,9 +811,10 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
           child={selectedChild}
           classes={store.classes}
           isReady={isReady}
-          onClose={() => setSelectedChild(null)}
+          onClose={() => setSelectedChildId(null)}
           onDelete={() => deleteChild(selectedChild.id)}
           onPhotoAutoSave={(photoDataUrl) => saveChildPhoto(selectedChild.id, photoDataUrl)}
+          onLongAbsenceChange={ministryGroup === "elementary" ? (checked) => setChildLongAbsence(selectedChild.id, checked) : undefined}
           onSubmit={(input) => updateChild({ ...input, id: selectedChild.id })}
           submitLabel="수정 저장"
           title={`${selectedChild.name} 상세정보`}

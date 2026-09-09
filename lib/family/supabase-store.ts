@@ -1,3 +1,4 @@
+import { longAbsenceStatesSchema, applyLongAbsenceStates, type ChildLongAbsenceState } from "@/lib/family/long-absence";
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { safeParsePublicEnv } from "@/lib/env";
@@ -729,6 +730,61 @@ export function isFamilyOpenSupabaseConfigured() {
   return createFamilyOpenSupabaseClient() !== null;
 }
 
+type LongAbsenceResult =
+  | { ok: true; message: ""; states: ChildLongAbsenceState[] }
+  | { ok: false; message: string; states?: never };
+
+function parseLongAbsenceResponse(data: unknown, error: unknown, childId?: string): LongAbsenceResult {
+  const parsed = longAbsenceStatesSchema.safeParse(data);
+  if (error || !parsed.success || (childId && !parsed.data.some((state) => state.child_id === childId))) {
+    return { ok: false, message: "장결 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  return { ok: true, message: "", states: parsed.data };
+}
+
+export async function loadChildLongAbsenceStatesWithClient(
+  supabase: FamilySupabaseClient,
+  childId?: string,
+): Promise<LongAbsenceResult> {
+  const { data, error } = await supabase.rpc("get_child_long_absence_states", {
+    ...(childId ? { p_child_id: childId } : {}),
+  }, { get: true });
+  return parseLongAbsenceResponse(data, error, childId);
+}
+
+export async function setChildLongAbsenceWithClient(
+  supabase: FamilySupabaseClient,
+  childId: string,
+  checked: boolean,
+  ministryGroup: MinistryGroup = DEFAULT_MINISTRY_GROUP,
+): Promise<LongAbsenceResult> {
+  if (ministryGroup !== "elementary" || !childId.trim() || typeof checked !== "boolean") {
+    return { ok: false, message: "초등부 아이의 장결 상태만 변경할 수 있습니다." };
+  }
+  const { data, error } = await supabase.rpc("set_child_long_absence", {
+    p_child_id: childId,
+    p_is_long_term_absent: checked,
+  });
+  const result = parseLongAbsenceResponse(data, error, childId);
+  return result.ok ? result : { ok: false, message: "장결 상태를 저장하지 못했습니다. 다시 시도해 주세요." };
+}
+
+export async function loadChildLongAbsenceStatesFromSupabase(childId?: string): Promise<LongAbsenceResult> {
+  const supabase = createFamilyOpenSupabaseClient();
+  if (!supabase) return { ok: false, message: "Supabase 환경변수가 설정되지 않았습니다." };
+  return loadChildLongAbsenceStatesWithClient(supabase, childId);
+}
+
+export async function setChildLongAbsenceInSupabase(
+  childId: string,
+  checked: boolean,
+  ministryGroup: MinistryGroup,
+): Promise<LongAbsenceResult> {
+  const supabase = createFamilyOpenSupabaseClient();
+  if (!supabase) return { ok: false, message: "Supabase 환경변수가 설정되지 않았습니다." };
+  return setChildLongAbsenceWithClient(supabase, childId, checked, ministryGroup);
+}
+
 export async function loadFamilyOpenStoreFromSupabase(
   ministryGroup: MinistryGroup = DEFAULT_MINISTRY_GROUP,
 ): Promise<RemoteStoreResult> {
@@ -751,6 +807,7 @@ export async function loadFamilyOpenStoreFromSupabase(
     attendanceSessionsResult,
     attendanceRecordsResult,
     attendanceMemosResult,
+    longAbsenceResult,
   ] = await Promise.all([
     supabase
       .from("teachers")
@@ -793,6 +850,9 @@ export async function loadFamilyOpenStoreFromSupabase(
       .eq("organization_id", DEFAULT_ORGANIZATION_ID)
       .eq('ministry_group', ministryGroup)
       .order("saved_at", { ascending: false }),
+    ministryGroup === "elementary"
+      ? loadChildLongAbsenceStatesWithClient(supabase)
+      : Promise.resolve({ ok: true as const, message: "" as const, states: [] }),
   ]);
 
   const error = getFirstError([
@@ -811,6 +871,12 @@ export async function loadFamilyOpenStoreFromSupabase(
       store: emptyStore,
       message: error.message,
     };
+  }
+
+  if (!longAbsenceResult.ok || (ministryGroup === "elementary" &&
+      (childrenResult.data ?? []).some((child) => child.is_active &&
+        !longAbsenceResult.states.some((state) => state.child_id === child.id)))) {
+    return { ok: false, store: emptyStore, message: "장결 정보를 불러오지 못했습니다. 다시 불러와 주세요." };
   }
 
   const hasNormalizedData =
@@ -833,7 +899,7 @@ export async function loadFamilyOpenStoreFromSupabase(
     version: 1,
     teachers: (teachersResult.data ?? []).map(mapTeacher),
     classes: (classesResult.data ?? []).map(mapClass),
-    children: (childrenResult.data ?? []).map((child) => mapChild(child, parentsByChildId)),
+    children: applyLongAbsenceStates((childrenResult.data ?? []).map((child) => mapChild(child, parentsByChildId)), longAbsenceResult.states),
     attendanceByDate: buildAttendanceByDate(attendanceSessionsResult.data ?? [], attendanceRecordsResult.data ?? []),
     attendanceMemos: (attendanceMemosResult.data ?? []).map(mapAttendanceMemo),
   };
@@ -845,6 +911,7 @@ export async function saveFamilyOpenStoreWithClient(
   supabase: FamilySupabaseClient,
   store: FamilyOpenStore,
   ministryGroup: MinistryGroup = DEFAULT_MINISTRY_GROUP,
+  options: { replaceAttendance?: boolean } = {},
 ) {
   const normalizedStore = normalizeFamilyOpenStore(store);
   const organizationError = await ensureDefaultOrganization(supabase);
@@ -950,9 +1017,11 @@ export async function saveFamilyOpenStoreWithClient(
     return { ok: false, message: parentError.message };
   }
 
-  const attendanceError = await replaceAttendance(supabase, normalizedStore, ministryGroup);
-  if (attendanceError) {
-    return { ok: false, message: attendanceError.message };
+  // Management edits must not replay stale attendance or undo a manual absence override.
+  // Explicit replacement is reserved for an isolated test reset/import.
+  if (options.replaceAttendance) {
+    const attendanceError = await replaceAttendance(supabase, normalizedStore, ministryGroup);
+    if (attendanceError) return { ok: false, message: attendanceError.message };
   }
 
   const attendanceMemosError = await upsertAttendanceMemos(supabase, normalizedStore, ministryGroup);

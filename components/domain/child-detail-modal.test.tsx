@@ -199,3 +199,46 @@ describe("ChildDetailModal photo autosave", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 });
+
+
+describe("ChildDetailModal long absence", () => {
+  it("autosaves only long absence, retains the draft on failure and retries", async () => {
+    const onSubmit = vi.fn(() => ({ ok: true, message: "" }));
+    const persist = vi.fn().mockResolvedValueOnce({ ok: false, message: "다시 시도해 주세요." }).mockResolvedValueOnce({ ok: true, message: "" });
+    function Harness() {
+      const [currentChild, setCurrentChild] = useState({ ...child, isLongTermAbsent: true, consecutiveAbsenceWeeks: 8 });
+      return <ChildDetailModal child={currentChild} classes={classes} isReady title="김새싹 상세정보" submitLabel="수정 저장" onClose={vi.fn()} onSubmit={onSubmit}
+        onLongAbsenceChange={async (checked) => {
+          const result = await persist(checked);
+          if (result.ok) setCurrentChild({ ...currentChild, isLongTermAbsent: checked, consecutiveAbsenceWeeks: 0 });
+          return result;
+        }} />;
+    }
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "수정 중 이름" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "장기결석 (장결)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("다시 시도해 주세요.");
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "수정 저장" })).toBeDisabled();
+    expect(screen.getByLabelText("이름")).toHaveValue("수정 중 이름");
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "장결 다시 저장" }));
+    expect(await screen.findByText("장결 상태가 바로 저장되었습니다.")).toBeInTheDocument();
+    expect(screen.getByText("현재 연속 결석 0주")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(persist).toHaveBeenNthCalledWith(2, false);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("keeps close available while a long absence request is pending", async () => {
+    const deferred = createDeferred<{ ok: boolean; message: string }>();
+    const onClose = vi.fn();
+    render(<ChildDetailModal child={child} classes={classes} isReady title="김새싹 상세정보" submitLabel="수정 저장" onClose={onClose} onSubmit={vi.fn(() => ({ ok: true, message: "" }))} onLongAbsenceChange={() => deferred.promise} />);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "수정 저장" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "김새싹 상세정보 닫기" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(async () => deferred.resolve({ ok: true, message: "" }));
+  });
+});

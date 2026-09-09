@@ -3,6 +3,8 @@
 import { Check, LockKeyhole, RefreshCw, StickyNote } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { ChildDetailModal } from "@/components/domain/child-detail-modal";
+import { LongAbsenceNotice } from "@/components/domain/long-absence-notice";
+import { LongAbsenceChart } from "@/components/domain/long-absence-chart";
 import { ReportChartCard } from "@/components/domain/report-chart-card";
 import { ReportDetailModal } from "@/components/domain/report-detail-modal";
 import { useFamilyOpenStore } from "@/components/domain/use-family-open-store";
@@ -18,6 +20,7 @@ import {
   getRecentWeeklyAttendanceBuckets,
   getTeacherNameOrUnknown,
   getWeeklyAttendanceBuckets,
+  sortChildrenForRoster,
 } from "@/lib/family/stats";
 import type { AttendanceMemo } from "@/lib/family/types";
 import { getActivityLabel, getServiceWeekday } from '@/lib/family/ministry-group';
@@ -27,7 +30,8 @@ type ActiveReport =
   | { type: "attendance"; key: string }
   | { type: "qt"; key: string }
   | { type: "birthday"; key: string }
-  | { type: "missing-birthday"; key: "missing" };
+  | { type: "missing-birthday"; key: "missing" }
+  | { type: "long-absence"; key: "current" };
 
 const MEMOS_PER_PAGE = 5;
 const RECENT_POINT_COUNT = 4;
@@ -80,6 +84,7 @@ export function ReportsClient() {
     ministryGroup,
     updateChild,
     saveChildPhoto,
+    setChildLongAbsence,
     setAttendanceMemoAcknowledged,
   } = useFamilyOpenStore();
   const activityLabel = getActivityLabel(ministryGroup);
@@ -98,7 +103,7 @@ export function ReportsClient() {
     store.children.length > 0 ||
     Object.keys(store.attendanceByDate).length > 0 ||
     store.attendanceMemos.length > 0;
-  const hasInitialLoadError = isReady && saveState === "error" && !hasStoreData;
+  const hasInitialLoadError = ministryGroup !== "elementary" && saveState === "error" && !hasStoreData;
   const closeActiveReport = useCallback(() => setActiveReport(null), []);
 
   const recentWeeklyBuckets = useMemo(
@@ -157,6 +162,11 @@ export function ReportsClient() {
       ),
     [store],
   );
+  const activeChildren = useMemo(() => store.children.filter((child) => child.isActive), [store.children]);
+  const longAbsentChildren = useMemo(
+    () => sortChildrenForRoster(activeChildren.filter((child) => child.isLongTermAbsent), store.classes, "class"),
+    [activeChildren, store.classes],
+  );
   const childrenWithoutBirthday = useMemo(() => getActiveChildrenWithoutBirthday(store), [store]);
   const allMemos = useMemo(() => getAllAttendanceMemosLatestFirst(store), [store]);
   const uncheckedMemoCount = allMemos.filter((memo) => !memo.acknowledgedAt).length;
@@ -170,6 +180,28 @@ export function ReportsClient() {
   const modalData = useMemo(() => {
     if (!activeReport) {
       return null;
+    }
+
+    if (activeReport.type === "long-absence") {
+      if (ministryGroup !== "elementary") {
+        return null;
+      }
+
+      const title = "장결 아이";
+      const items = longAbsentChildren.map((child) => ({
+        id: child.id,
+        child,
+        meta: store.classes.find((item) => item.id === child.classId)?.name ?? "반 미지정",
+      }));
+
+      return {
+        title,
+        summary: `전체 ${activeChildren.length}명 중 장결 ${items.length}명`,
+        emptyMessage: "장기결석으로 표시된 아이가 없습니다.",
+        items,
+        copyText: [title, ...items.map((item) => `${item.child.name} - ${item.meta}`)].join("\n"),
+        initialViewMode: "grid" as const,
+      };
     }
 
     if (activeReport.type === "attendance") {
@@ -260,7 +292,7 @@ export function ReportsClient() {
       copyText: [title, ...items.map((item) => `${item.child.name} - ${item.meta}`)].join("\n"),
       initialViewMode: "grid" as const,
     };
-  }, [activeReport, activityLabel, childrenWithoutBirthday, recentBirthdayBuckets, recentQtBuckets, recentWeeklyBuckets, store.classes]);
+  }, [activeChildren.length, activeReport, activityLabel, childrenWithoutBirthday, longAbsentChildren, ministryGroup, recentBirthdayBuckets, recentQtBuckets, recentWeeklyBuckets, store.classes]);
 
   const recentWeeklyChartData = recentWeeklyBuckets.map((bucket) => ({
     key: bucket.sessionDate,
@@ -328,6 +360,7 @@ export function ReportsClient() {
         <header className="rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
           <h1 className="font-heading-ko text-3xl font-bold text-almost-black">통계</h1>
         </header>
+        <LongAbsenceNotice />
 
         {hasInitialLoadError ? (
           <div className="mt-4 flex flex-col gap-3 rounded-[12px] bg-[#ffe8e6] p-4 sm:flex-row sm:items-center sm:justify-between" role="alert">
@@ -358,6 +391,13 @@ export function ReportsClient() {
             ) : null}
 
             <div className="mt-4 grid gap-4">
+              {ministryGroup === "elementary" ? (
+                <LongAbsenceChart
+                  longAbsentCount={longAbsentChildren.length}
+                  onSelect={() => setActiveReport({ type: "long-absence", key: "current" })}
+                  totalCount={activeChildren.length}
+                />
+              ) : null}
               <ReportChartCard
                 allData={fullWeeklyChartData}
                 columns="weeks"
@@ -513,6 +553,7 @@ export function ReportsClient() {
           classes={store.classes}
           isReady={isReady}
           onClose={() => setSelectedChildId(null)}
+          onLongAbsenceChange={ministryGroup === "elementary" ? (checked) => setChildLongAbsence(selectedChild.id, checked) : undefined}
           onPhotoAutoSave={(photoDataUrl) => saveChildPhoto(selectedChild.id, photoDataUrl)}
           onSubmit={(input) => updateChild({ id: selectedChild.id, ...input })}
           submitLabel="수정 저장"

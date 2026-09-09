@@ -309,3 +309,12 @@ The site uses a centered, max-width layout (approx. 1140px) on an expansive whit
   --radius-xl: 12px;
 }
 ```
+
+
+## Elementary Long Absence
+
+Use a compact `장결` badge with a pale Sky Blue background and readable dark blue text. Keep the child name and attendance buttons easy to scan; do not dim or shrink the attendance controls.
+
+Place native checkboxes beside the roster totals: `장결포함` in attendance, `장결` in the children list. Give the full label a minimum 44px height, preserve keyboard focus, and let the header wrap on narrow screens. The existing-child detail modal includes a full-width long absence panel with its own immediate-save feedback and retry action.
+
+The elementary report donut uses Duo Green for children outside long absence and Sky Blue for long absence, with the total count centered inside the ring. Pair both colors with text and counts. Clicking the blue segment or the minimum 48px legend button opens the existing report-detail sheet; keyboard users use the native legend button and focus returns there after dismissal. Keep the same avatar/list/copy layout as weekly attendee details. An empty roster shows a gray ring and 0, while an all-absent roster shows a complete blue ring.

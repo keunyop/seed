@@ -2,6 +2,7 @@
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+import { applyLongAbsenceStates } from "@/lib/family/long-absence";
 import { createEmptyFamilyOpenStore } from "@/lib/family/default-store";
 import {
   DEFAULT_MINISTRY_GROUP,
@@ -16,6 +17,8 @@ import {
   saveAttendanceRecordNoteToSupabase,
   saveAttendanceRecordToSupabase,
   saveChildPhotoToSupabase,
+  loadChildLongAbsenceStatesFromSupabase,
+  setChildLongAbsenceInSupabase,
   loadFamilyOpenStoreFromSupabase,
   setAttendanceMemoAcknowledgementInSupabase,
   saveAttendanceSessionToSupabase,
@@ -26,7 +29,6 @@ import type {
   AttendanceMemo,
   AttendanceRecord,
   AttendanceSession,
-  AttendanceStatus,
   ChildGender,
   FamilyChild,
   FamilyOpenStore,
@@ -214,6 +216,9 @@ function useFamilyOpenStoreState() {
   const [store, setStore] = useState<FamilyOpenStore>(() => createEmptyFamilyOpenStore());
   const [saveState, setSaveState] = useState<SaveState>("loading");
   const [isReady, setIsReady] = useState(false);
+  const [longAbsenceError, setLongAbsenceError] = useState("");
+  const longAbsenceRequestRef = useRef(0);
+  const hasLoadedStoreRef = useRef(false);
   const ministryGroup = useSyncExternalStore(
     subscribeMinistryGroup,
     readStoredMinistryGroup,
@@ -229,6 +234,7 @@ function useFamilyOpenStoreState() {
       }
 
       activeMinistryGroupRef.current = nextGroup;
+      hasLoadedStoreRef.current = false;
       saveRequestIdRef.current += 1;
       setStore(createEmptyFamilyOpenStore());
       setSaveState('loading');
@@ -246,18 +252,27 @@ function useFamilyOpenStoreState() {
 
     async function loadStore() {
       removeLegacyLocalStore();
+      hasLoadedStoreRef.current = false;
       setStore(createEmptyFamilyOpenStore());
       setSaveState("loading");
       setIsReady(false);
+      setLongAbsenceError("");
+      longAbsenceRequestRef.current += 1;
 
-      const result = await loadFamilyOpenStoreFromSupabase(loadingGroup);
+      const result = await loadFamilyOpenStoreFromSupabase(loadingGroup).catch(() => ({
+        ok: false as const, store: createEmptyFamilyOpenStore(), message: "데이터를 다시 불러와 주세요.",
+      }));
       if (isCancelled || activeMinistryGroupRef.current !== loadingGroup) {
         return;
       }
 
+      hasLoadedStoreRef.current = result.ok;
       setStore(result.store);
+      if (!result.ok && loadingGroup === "elementary") {
+        setLongAbsenceError("아이와 장결 정보를 불러오지 못했습니다. 다시 불러와 주세요.");
+      }
       setSaveState(result.ok ? "saved" : "error");
-      setIsReady(true);
+      setIsReady(result.ok);
     }
 
     void loadStore();
@@ -267,13 +282,13 @@ function useFamilyOpenStoreState() {
     };
   }, [ministryGroup]);
 
-  const runRemoteSave = useCallback(async (operation: () => Promise<SaveResult>) => {
+  const runRemoteSave = useCallback(async <T extends SaveResult>(operation: () => Promise<T>): Promise<T | { ok: false; message: string }> => {
     const operationGroup = activeMinistryGroupRef.current;
     const requestId = saveRequestIdRef.current + 1;
     saveRequestIdRef.current = requestId;
     setSaveState("loading");
 
-    let result: SaveResult;
+    let result: T | { ok: false; message: string };
     try {
       result = await operation();
     } catch {
@@ -287,34 +302,86 @@ function useFamilyOpenStoreState() {
     return result;
   }, []);
 
+  const refreshLongAbsence = useCallback(async () => {
+    if (ministryGroup !== "elementary") return { ok: true, message: "" };
+    const requestId = ++longAbsenceRequestRef.current;
+    try {
+      const result = await loadChildLongAbsenceStatesFromSupabase();
+      if (activeMinistryGroupRef.current !== ministryGroup || requestId !== longAbsenceRequestRef.current) {
+        return { ok: true, message: "" };
+      }
+      if (!result.ok) {
+        setLongAbsenceError(result.message);
+        return result;
+      }
+      setStore((current) => ({ ...current, children: applyLongAbsenceStates(current.children, result.states) }));
+      setLongAbsenceError("");
+      return { ok: true, message: "" };
+    } catch {
+      const message = "장결 정보를 갱신하지 못했습니다. 다시 불러와 주세요.";
+      if (activeMinistryGroupRef.current === ministryGroup && requestId === longAbsenceRequestRef.current) {
+        setLongAbsenceError(message);
+      }
+      return { ok: false, message };
+    }
+  }, [ministryGroup]);
+
+  useEffect(() => {
+    if (!isReady || ministryGroup !== "elementary") return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refreshLongAbsence();
+    };
+    // A server read keeps the organization-local Sunday boundary correct in an open tab.
+    const interval = window.setInterval(refreshWhenVisible, 60_000);
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [isReady, ministryGroup, refreshLongAbsence]);
+
+  const setChildLongAbsence = useCallback(async (childId: string, checked: boolean) => {
+    if (!hasLoadedStoreRef.current || ministryGroup !== "elementary" || !store.children.some((child) => child.id === childId && child.isActive)) {
+      return { ok: false, message: "초등부 아이 정보를 찾을 수 없습니다." };
+    }
+    const requestId = ++longAbsenceRequestRef.current;
+    const result = await runRemoteSave(() => setChildLongAbsenceInSupabase(childId, checked, ministryGroup));
+    if (!result.ok || activeMinistryGroupRef.current !== ministryGroup) return result;
+    if (requestId === longAbsenceRequestRef.current) {
+      longAbsenceRequestRef.current += 1;
+      setStore((current) => ({ ...current, children: applyLongAbsenceStates(current.children, result.states) }));
+      setLongAbsenceError("");
+    } else {
+      const refreshResult = await refreshLongAbsence();
+      if (!refreshResult.ok) return refreshResult;
+    }
+    return { ok: true, message: "" };
+  }, [ministryGroup, refreshLongAbsence, runRemoteSave, store.children]);
+
   const saveStore = useCallback(
     (nextStore: FamilyOpenStore) => {
-      void runRemoteSave(() => saveFamilyOpenStoreToSupabase(nextStore, ministryGroup));
+      if (!hasLoadedStoreRef.current) return;
+      void runRemoteSave(() => saveFamilyOpenStoreToSupabase(nextStore, ministryGroup)).then((result) => {
+        if (result.ok && activeMinistryGroupRef.current === ministryGroup) void refreshLongAbsence();
+      });
     },
-    [ministryGroup, runRemoteSave],
+    [ministryGroup, refreshLongAbsence, runRemoteSave],
   );
 
   const persist = useCallback(
     (nextStore: FamilyOpenStore) => {
+      if (!hasLoadedStoreRef.current) return;
       setStore(nextStore);
       saveStore(nextStore);
     },
     [saveStore],
   );
 
-  const updateStore = useCallback(
-    (recipe: (current: FamilyOpenStore) => FamilyOpenStore) => {
-      setStore((current) => {
-        const nextStore = recipe(current);
-        saveStore(nextStore);
-        return nextStore;
-      });
-    },
-    [saveStore],
-  );
-
   const addChild = useCallback(
     (input: AddChildInput) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const name = input.name.trim();
       if (!name) {
         return { ok: false, message: "아이 이름을 입력해 주세요." };
@@ -378,6 +445,7 @@ function useFamilyOpenStoreState() {
 
   const addTeacher = useCallback(
     (input: AddTeacherInput) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const name = input.name.trim();
       const { birthMonth, birthDay } = normalizeMonthDay(input.birthMonth, input.birthDay);
 
@@ -421,6 +489,7 @@ function useFamilyOpenStoreState() {
 
   const updateTeacher = useCallback(
     (input: UpdateTeacherInput) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const name = input.name.trim();
       const { birthMonth, birthDay } = normalizeMonthDay(input.birthMonth, input.birthDay);
       const currentTeacher = store.teachers.find((teacher) => teacher.id === input.id && teacher.isActive);
@@ -483,6 +552,7 @@ function useFamilyOpenStoreState() {
 
   const deleteTeacher = useCallback(
     (teacherId: string) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const currentTeacher = store.teachers.find((teacher) => teacher.id === teacherId && teacher.isActive);
       if (!currentTeacher) {
         return { ok: false, message: "선생님 정보를 찾을 수 없습니다." };
@@ -506,6 +576,7 @@ function useFamilyOpenStoreState() {
 
   const addClass = useCallback(
     (input: { name: string; teacherId: string }) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const name = input.name.trim();
       if (!name) {
         return { ok: false, message: "반 이름을 입력해 주세요." };
@@ -529,6 +600,7 @@ function useFamilyOpenStoreState() {
 
   const updateClass = useCallback(
     (input: UpdateClassInput) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const name = input.name.trim();
       const currentClass = store.classes.find((item) => item.id === input.id);
 
@@ -558,6 +630,7 @@ function useFamilyOpenStoreState() {
 
   const deleteClass = useCallback(
     (classId: string) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const currentClass = store.classes.find((item) => item.id === classId);
 
       if (!currentClass) {
@@ -577,6 +650,7 @@ function useFamilyOpenStoreState() {
 
   const updateChild = useCallback(
     (input: UpdateChildInput) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const name = input.name.trim();
       if (!name) {
         return { ok: false, message: "이름을 입력해 주세요." };
@@ -596,8 +670,8 @@ function useFamilyOpenStoreState() {
         return { ok: false, message: "반을 선택해 주세요." };
       }
 
-      const registeredAt = input.registeredAt?.trim() || currentChild.registeredAt || getLocalIsoDate();
-      if (!parseBirthDateParts(registeredAt)) {
+      const registeredAt = input.registeredAt === undefined ? currentChild.registeredAt : normalizeOptionalText(input.registeredAt);
+      if (registeredAt && !parseBirthDateParts(registeredAt)) {
         return { ok: false, message: "등록일을 확인해 주세요." };
       }
 
@@ -644,6 +718,7 @@ function useFamilyOpenStoreState() {
 
   const deleteChild = useCallback(
     (childId: string) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const currentChild = store.children.find((child) => child.id === childId && child.isActive);
 
       if (!currentChild) {
@@ -662,6 +737,7 @@ function useFamilyOpenStoreState() {
 
   const saveChildPhoto = useCallback(
     async (childId: string, photoDataUrl: string) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const currentChild = store.children.find((child) => child.id === childId && child.isActive);
       if (!currentChild) {
         return { ok: false, message: "아이 정보를 찾을 수 없습니다." };
@@ -688,98 +764,10 @@ function useFamilyOpenStoreState() {
     [ministryGroup, runRemoteSave, store.children],
   );
 
-  const setAttendanceRecord = useCallback(
-    (sessionDate: string, childId: string, status: AttendanceStatus, qtCompleted: boolean) => {
-      updateStore((current) => {
-        const session = current.attendanceByDate[sessionDate] ?? {
-          sessionDate,
-          records: {},
-          note: "",
-          savedAt: "",
-        };
-
-        return {
-          ...current,
-          attendanceByDate: {
-            ...current.attendanceByDate,
-            [sessionDate]: {
-              ...session,
-              savedAt: new Date().toISOString(),
-              records: {
-                ...session.records,
-                [childId]: { status, qtCompleted, note: session.records[childId]?.note },
-              },
-            },
-          },
-        };
-      });
-    },
-    [updateStore],
-  );
-
-  const setAllAttendance = useCallback(
-    (sessionDate: string, childIds: string[], status: AttendanceStatus) => {
-      updateStore((current) => {
-        const session = current.attendanceByDate[sessionDate] ?? {
-          sessionDate,
-          records: {},
-          note: "",
-          savedAt: "",
-        };
-        const records = { ...session.records };
-
-        childIds.forEach((childId) => {
-          records[childId] = {
-            status,
-            qtCompleted: records[childId]?.qtCompleted ?? false,
-            note: records[childId]?.note,
-          };
-        });
-
-        return {
-          ...current,
-          attendanceByDate: {
-            ...current.attendanceByDate,
-            [sessionDate]: {
-              ...session,
-              savedAt: new Date().toISOString(),
-              records,
-            },
-          },
-        };
-      });
-    },
-    [updateStore],
-  );
-
-  const setSessionNote = useCallback(
-    (sessionDate: string, note: string) => {
-      updateStore((current) => {
-        const session = current.attendanceByDate[sessionDate] ?? {
-          sessionDate,
-          records: {},
-          note: "",
-          savedAt: "",
-        };
-
-        return {
-          ...current,
-          attendanceByDate: {
-            ...current.attendanceByDate,
-            [sessionDate]: {
-              ...session,
-              note,
-              savedAt: new Date().toISOString(),
-            },
-          },
-        };
-      });
-    },
-    [updateStore],
-  );
-
   const saveAttendanceRecord = useCallback(
     async (sessionDate: string, childId: string, record: AttendanceRecord) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
+      longAbsenceRequestRef.current += 1;
       const savedAt = new Date().toISOString();
       const nextRecord: AttendanceRecord = {
         status: record.status,
@@ -811,20 +799,22 @@ function useFamilyOpenStoreState() {
               savedAt,
               records: {
                 ...session.records,
-                [childId]: nextRecord,
+                [childId]: { ...nextRecord, note: session.records[childId]?.note },
               },
             },
           },
         };
       });
 
-      return result;
+      const absenceResult = await refreshLongAbsence();
+      return absenceResult.ok ? result : { ok: false, message: "출석은 저장되었지만 장결 갱신에 실패했습니다. 다시 저장해 주세요." };
     },
-    [ministryGroup, runRemoteSave],
+    [ministryGroup, refreshLongAbsence, runRemoteSave],
   );
 
   const saveAttendanceRecordNote = useCallback(
     async (sessionDate: string, childId: string, value: string) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       if (!store.children.some((child) => child.id === childId && child.isActive)) {
         return { ok: false, message: "아이 정보를 찾을 수 없습니다." };
       }
@@ -876,6 +866,7 @@ function useFamilyOpenStoreState() {
 
   const saveAttendanceMemo = useCallback(
     async (input: SaveAttendanceMemoInput) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const note = input.note.trim();
       if (!note) {
         return { ok: false, message: "메모 내용을 입력해 주세요." };
@@ -917,6 +908,7 @@ function useFamilyOpenStoreState() {
 
   const setAttendanceMemoAcknowledged = useCallback(
     async (memoId: string, acknowledged: boolean, teacherId: string) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       if (!store.attendanceMemos.some((memo) => memo.id === memoId)) {
         return { ok: false, message: "메모를 찾을 수 없습니다." };
       }
@@ -965,6 +957,7 @@ function useFamilyOpenStoreState() {
       note: string,
       shareWithPastor: boolean,
     ) => {
+      if (!hasLoadedStoreRef.current) return { ok: false, message: "데이터를 먼저 다시 불러와 주세요." };
       const nextSession: AttendanceSession = {
         sessionDate,
         records: cloneAttendanceRecords(records),
@@ -998,9 +991,10 @@ function useFamilyOpenStoreState() {
         };
       });
 
+      await refreshLongAbsence();
       return result;
     },
-    [ministryGroup, runRemoteSave],
+    [ministryGroup, refreshLongAbsence, runRemoteSave],
   );
 
   return useMemo(
@@ -1015,14 +1009,14 @@ function useFamilyOpenStoreState() {
       addTeacher,
       updateChild,
       saveChildPhoto,
+      setChildLongAbsence,
+      longAbsenceError,
+      refreshLongAbsence,
       updateClass,
       updateTeacher,
       deleteChild,
       deleteClass,
       deleteTeacher,
-      setAttendanceRecord,
-      setAllAttendance,
-      setSessionNote,
       saveAttendanceRecord,
       saveAttendanceRecordNote,
       saveAttendanceMemo,
@@ -1045,12 +1039,12 @@ function useFamilyOpenStoreState() {
       saveAttendanceSession,
       saveState,
       setMinistryGroup,
-      setAllAttendance,
-      setAttendanceRecord,
-      setSessionNote,
       store,
       updateChild,
       saveChildPhoto,
+      setChildLongAbsence,
+      longAbsenceError,
+      refreshLongAbsence,
       updateClass,
       updateTeacher,
     ],

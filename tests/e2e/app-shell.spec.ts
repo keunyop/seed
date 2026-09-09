@@ -58,7 +58,7 @@ async function resetRemoteStore() {
       detectSessionInUrl: false,
     },
   });
-  const result = await saveFamilyOpenStoreWithClient(supabase, createDefaultFamilyOpenStore());
+  const result = await saveFamilyOpenStoreWithClient(supabase, createDefaultFamilyOpenStore(), "elementary", { replaceAttendance: true });
 
   if (!result.ok) {
     throw new Error(`Supabase 테스트 상태 초기화 실패: ${result.message}`);

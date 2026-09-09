@@ -17,6 +17,8 @@ import type { AttendanceRecord } from "@/lib/family/types";
 
 type MonthlyAttendanceOverviewProps = {
   classId?: string;
+  includeLongAbsent: boolean;
+  onIncludeLongAbsentChange: (included: boolean) => void;
   isReady: boolean;
   monthValue: string;
   onOpenDate: (sessionDate: string) => void;
@@ -47,6 +49,8 @@ function getToggleButtonClass(isPressed: boolean, tone: "present" | "qt") {
 
 export function MonthlyAttendanceOverview({
   classId,
+  includeLongAbsent,
+  onIncludeLongAbsentChange,
   isReady,
   monthValue,
   onOpenDate,
@@ -54,12 +58,15 @@ export function MonthlyAttendanceOverview({
   const { store, saveAttendanceRecord, ministryGroup } = useFamilyOpenStore();
   const isAllDates = ministryGroup === 'awana';
   const activityLabel = getActivityLabel(ministryGroup);
-  const overview = useMemo(
-    () => isAllDates
-      ? getAllAttendanceOverview(store, classId, AWANA_START_DATE)
-      : getMonthlyAttendanceOverview(store, classId, monthValue),
-    [classId, isAllDates, monthValue, store],
-  );
+  const overview = useMemo(() => {
+    if (isAllDates) {
+      return getAllAttendanceOverview(store, classId, AWANA_START_DATE);
+    }
+    const filteredStore = includeLongAbsent
+      ? store
+      : { ...store, children: store.children.filter((child) => !child.isLongTermAbsent) };
+    return getMonthlyAttendanceOverview(filteredStore, classId, monthValue);
+  }, [classId, includeLongAbsent, isAllDates, monthValue, store]);
   const [drafts, setDrafts] = useState<Record<string, AttendanceRecord>>({});
   const [saveStates, setSaveStates] = useState<Record<string, RecordSaveState>>({});
 
@@ -96,7 +103,7 @@ export function MonthlyAttendanceOverview({
     );
   }
 
-  if (overview.children.length === 0) {
+  if (isAllDates && overview.children.length === 0) {
     return (
       <section className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
         <div className="rounded-[12px] bg-duo-green-light p-4">
@@ -140,13 +147,35 @@ export function MonthlyAttendanceOverview({
 
       <section className="mt-4 rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
         <div>
-          <h2 className="text-xl font-extrabold text-almost-black">
-            {isAllDates ? '아이별 전체 현황' : '아이별 월간 현황'}
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h2 className="text-xl font-extrabold text-almost-black">
+              {isAllDates ? '아이별 전체 현황' : '아이별 월간 현황'}
+            </h2>
+            {!isAllDates ? (
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-extrabold text-charcoal">
+                <input
+                  checked={includeLongAbsent}
+                  className="h-5 w-5 accent-duo-green"
+                  onChange={(event) => onIncludeLongAbsentChange(event.target.checked)}
+                  type="checkbox"
+                />
+                장결포함
+              </label>
+            ) : null}
+          </div>
           <p className="mt-1 text-sm font-bold text-graphite">
             아이 카드를 펼치면 지난 날짜의 출석과 {activityLabel}을 바로 보완할 수 있습니다.
           </p>
         </div>
+        {overview.children.length === 0 ? (
+          <div className="mt-4 rounded-[12px] bg-duo-green-light p-4">
+            <p className="font-bold text-almost-black">
+              {!isAllDates && !includeLongAbsent && store.children.some((child) => child.isActive && child.isLongTermAbsent && (!classId || child.classId === classId))
+                ? "장결을 제외한 아이가 없습니다. 장결포함을 체크해 명단을 확인하세요."
+                : "이 반에는 확인할 아이가 없습니다."}
+            </p>
+          </div>
+        ) : null}
         <div className="mt-4 grid grid-cols-1 gap-3">
           {overview.children.map(({ child, presentCount, qtCount }) => (
             <details className="group rounded-[12px] border-2 border-cloud-gray" key={child.id}>
@@ -155,6 +184,11 @@ export function MonthlyAttendanceOverview({
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <h3 className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
+                    {!isAllDates && child.isLongTermAbsent ? (
+                      <span aria-label="장기결석" className="rounded-full bg-sky-blue/10 px-2 py-1 text-xs font-extrabold text-sky-blue-text">
+                        장결
+                      </span>
+                    ) : null}
                     {isAllDates ? (
                       <AttendanceDiamondProgress childName={child.name} progress={presentCount} />
                     ) : null}

@@ -28,6 +28,12 @@ test("reports show accessible bar details, avatar/list views, and integrated mem
       return route.fulfill({ status: 405, contentType: "application/json", body: '{"message":"read only"}' });
     }
 
+    if (table === "get_child_long_absence_states") {
+      return json(["child-present", "child-absent", "child-missing-birthday"].map((child_id) => ({
+        child_id, is_long_term_absent: false, consecutive_absence_weeks: 0, as_of_date: "2026-09-09",
+      })));
+    }
+
     if (table === "teachers") {
       return json([
         {

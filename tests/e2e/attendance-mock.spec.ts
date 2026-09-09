@@ -32,7 +32,13 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
       });
 
     if (method === "GET") {
-      if (table === "teachers") {
+      if (table === "get_child_long_absence_states") {
+      return json(["child-ios"].map((child_id) => ({
+        child_id, is_long_term_absent: false, consecutive_absence_weeks: 0, as_of_date: "2026-09-09",
+      })));
+    }
+
+    if (table === "teachers") {
         const isAwanaRequest = url.searchParams.get("ministry_group") === "eq.awana";
         return json([
           {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createAttendanceMemoInsertRow,
   createAttendanceRecordNoteUpsertRow,
@@ -11,6 +11,8 @@ import {
   saveChildPhotoWithClient,
   setAttendanceMemoAcknowledgementWithClient,
   saveFamilyOpenStoreWithClient,
+  setChildLongAbsenceWithClient,
+  loadChildLongAbsenceStatesWithClient,
 } from "@/lib/family/supabase-store";
 import type { AttendanceSession, FamilyOpenStore } from "@/lib/family/types";
 
@@ -347,5 +349,48 @@ describe("Supabase attendance write helpers", () => {
         },
       ],
     });
+  });
+});
+
+
+describe("long absence persistence", () => {
+  const state = { child_id: "child-1", is_long_term_absent: false, consecutive_absence_weeks: 0, as_of_date: "2026-09-09" };
+
+  it("uses the scoped RPC and trusts the database result for manual uncheck", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [state], error: null });
+    const client = { rpc } as unknown as Parameters<typeof setChildLongAbsenceWithClient>[0];
+    expect(await setChildLongAbsenceWithClient(client, "child-1", false)).toEqual({ ok: true, message: "", states: [state] });
+    expect(rpc).toHaveBeenCalledWith("set_child_long_absence", { p_child_id: "child-1", p_is_long_term_absent: false });
+    await loadChildLongAbsenceStatesWithClient(client, "child-1");
+    expect(rpc).toHaveBeenLastCalledWith("get_child_long_absence_states", { p_child_id: "child-1" }, { get: true });
+  });
+
+  it("rejects AWANA before any request and never exposes database errors", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: "private database detail" } });
+    const client = { rpc } as unknown as Parameters<typeof setChildLongAbsenceWithClient>[0];
+    expect((await setChildLongAbsenceWithClient(client, "child-1", true, "awana")).ok).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
+    const result = await setChildLongAbsenceWithClient(client, "child-1", true);
+    expect(result.ok).toBe(false);
+    expect(result.message).not.toContain("private database detail");
+  });
+
+  it.each([[], [{ ...state, child_id: "other-child" }], [{ ...state, consecutive_absence_weeks: -1 }], [{ ...state, is_long_term_absent: "false" }]].map((data) => ({ data })))("does not report success for a missing or malformed response: %j", async ({ data }) => {
+    const rpc = vi.fn().mockResolvedValue({ data, error: null });
+    const client = { rpc } as unknown as Parameters<typeof setChildLongAbsenceWithClient>[0];
+    expect((await setChildLongAbsenceWithClient(client, "child-1", false)).ok).toBe(false);
+  });
+
+  it("management saves preserve remote attendance and never write computed/manual absence fields", async () => {
+    const { client, mutations } = createSupabaseClientMock();
+    const store: FamilyOpenStore = {
+      version: 1, teachers: [], classes: [], attendanceMemos: [],
+      children: [{ id: "child-1", name: "김새싹", classId: "", isActive: true, isLongTermAbsent: true, consecutiveAbsenceWeeks: 8 }],
+      attendanceByDate: { "2026-09-06": { sessionDate: "2026-09-06", records: { "child-1": { status: "present", qtCompleted: false } }, note: "", savedAt: "" } },
+    };
+    expect((await saveFamilyOpenStoreWithClient(client, store)).ok).toBe(true);
+    expect(mutations.filter((mutation) => mutation.table === "attendance_records" || mutation.table === "attendance_sessions")).toEqual([]);
+    const payload = mutations.find((mutation) => mutation.table === "children" && mutation.operation === "upsert")?.value;
+    expect(JSON.stringify(payload)).not.toMatch(/long_absence|isLongTermAbsent|consecutiveAbsenceWeeks/);
   });
 });

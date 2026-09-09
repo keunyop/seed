@@ -15,7 +15,13 @@ test("an existing child photo autosaves alone and can retry safely on mobile", a
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
 
     if (method === "GET") {
-      if (table === "teachers") {
+      if (table === "get_child_long_absence_states") {
+      return json(["child-photo"].map((child_id) => ({
+        child_id, is_long_term_absent: false, consecutive_absence_weeks: 0, as_of_date: "2026-09-09",
+      })));
+    }
+
+    if (table === "teachers") {
         return json([
           {
             id: "teacher-photo",

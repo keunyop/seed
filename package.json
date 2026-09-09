@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
     "test:e2e": "playwright test",
-    "test:e2e:mock": "playwright test tests/e2e/attendance-mock.spec.ts tests/e2e/reports-mock.spec.ts tests/e2e/child-photo-mock.spec.ts"
+    "test:e2e:mock": "playwright test tests/e2e/attendance-mock.spec.ts tests/e2e/reports-mock.spec.ts tests/e2e/child-photo-mock.spec.ts tests/e2e/long-absence-mock.spec.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.0",
