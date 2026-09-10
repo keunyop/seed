@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-09-10 비활동 저장 오류 진단 — 운영 migration 적용 대기
+
+- 운영 DB에 비활동 열이 누락되어 있다. 읽기 전용 GET children?select=is_inactive&limit=0이 HTTP 400 / PostgreSQL 42703 (column children.is_inactive does not exist)을 반환했다. 장결 long_absence_manual의 같은 조회는 HTTP 200이다.
+- 이전 작업에서 운영에 적용하지 않은 비활동 스키마가 필요하다. 앱 저장 경로는 set_child_inactive RPC를 사용한다. OpenAPI 조회는 401이어서 그 응답으로 RPC 존재 여부를 판정하지 않았다.
+- pnpm run test:db: 격리 PostgreSQL에서 전체 migration 적용 및 비활동/장결/RLS 검증 2 files / 3 tests 통과.
+- pnpm exec vitest run tests/unit/supabase-store.test.ts: 저장 helper 회귀 25/25 통과. git diff --check 통과.
+- 앱 코드, 운영 아이 데이터, 권한 정책, 배포는 변경하지 않았다. 환경에 publishable key만 있고 관리자 DB 연결 또는 Supabase SQL 도구가 없어 운영 migration을 적용할 수 없다.
+- 다음 단계: Supabase SQL Editor에서 supabase/migrations/20260909000200_child_inactive.sql 전체를 실행한다. 이 파일은 비활동 열/초등부 제약/전용 저장 함수 및 실행 권한을 추가하며 기존 아이와 출석을 삭제하지 않는다. 이후 앱을 새로고침하고 원래 변경하려던 아이의 비활동 저장과 다시 조회한 상태를 확인한다.
+- 운영 적용과 실제 저장 검증이 남아 goal.md를 유지한다.
+- 문서 복구: 위 진단 기록을 추가할 때 PowerShell → Node 표준입력 인코딩으로 한글이 물음표로 변환됐다. 해당 기록을 명시적 UTF-8로 다시 저장하고 기존 진행 기록 보존을 검증했다.
+
 ## 2026-09-09 초등부 비활동·장결 UI 후속 작업
 
 ### 구현과 제품 기준
