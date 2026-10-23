@@ -47,16 +47,96 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-원격 프로젝트에는 `supabase/migrations`의 migration을 파일명 순서대로 모두 적용해야 합니다. 장결 기능을 사용하려면 최신 `20260909000300_elementary_registration_backfill.sql`까지 앱 배포 전에 적용해야 합니다. 현재 구현은 로그인 없는 패밀리 오픈을 위해 기본 조직 1개에 대해 publishable key 공개 읽기/쓰기를 허용하며, DB 복합 외래키가 서로 다른 그룹 row 연결을 거부합니다.
+현재 운영은 Quizeey의 seed 스키마를 사용합니다. 공유 프로젝트 구축에는 아래 DB 통합 절차의 누적 migration만 적용하며 과거 public migration을 일괄 적용하지 않습니다. 현재 구현은 로그인 없는 패밀리 오픈을 위해 기본 조직 1개에 대해 publishable key 공개 읽기/쓰기를 허용하며, DB 복합 외래키가 서로 다른 그룹 row 연결을 거부합니다.
 
 
-## 장결·비활동 기능 적용 순서
+## 이전 단독 프로젝트의 장결·비활동 적용 이력
+
+아래 순서는 이전 전 public 스키마의 이력입니다. 현재 운영 seed 스키마에는 모두 포함되어 있으므로 Quizeey에서 아래 과거 파일을 다시 실행하지 않습니다.
 
 1. Supabase SQL Editor 또는 기존 migration 배포 도구로 `20260909000100_child_long_absence.sql`을 적용합니다. 수동 결정용 열과 조회/저장 함수·출석 trigger를 추가하며, 기존 출석·아이 데이터를 삭제하지 않습니다.
 2. 이어서 `20260909000200_child_inactive.sql`과 `20260909000300_elementary_registration_backfill.sql`을 적용합니다. 비활동 상태/RPC를 추가하고, 초등부의 빈 등록일만 2026-01-01로 보완합니다. 사용자 요청으로 현재 운영 DB의 해당 4명은 2026-09-09에 이미 보완했으며, 날짜 migration은 다시 실행해도 기존 값을 바꾸지 않습니다.
 3. 앱을 배포하고 기존에 열어 둔 브라우저를 새로고침합니다. 이전 앱은 관리 저장에서 출석을 다시 쓰므로 새 앱으로 전환해야 합니다.
 4. 초등부 비활동 체크/해제·새로고침 유지·출석 제외·아이 목록 하단/인원 제외와 아이 상세 장결 체크/해제, 출석 후 장결 해제, 출석·아이 목록 필터, 통계 도넛 명단을 확인합니다.
 
-자동 장결은 DB가 조직 시간대와 기존 출석 기록으로 조회 시 계산합니다. 앱이 닫혀 있어도 다음 조회에 기간 경과가 반영되며 cron/새 환경변수는 필요하지 않습니다. 등록일 미입력은 DB 생성일을 기준으로 계산합니다. 최초 조회 실패 시 쓰기를 막고 재시도 안내를 표시합니다. 이번 작업에서는 요청된 등록일 4건만 운영 데이터에 반영했으며, 비활동 스키마 적용과 앱 배포는 별도로 진행해야 합니다.
+자동 장결은 DB가 조직 시간대와 기존 출석 기록으로 조회 시 계산합니다. 앱이 닫혀 있어도 다음 조회에 기간 경과가 반영되며 cron/새 환경변수는 필요하지 않습니다. 등록일 미입력은 DB 생성일을 기준으로 계산합니다. 최초 조회 실패 시 쓰기를 막고 재시도 안내를 표시합니다. 등록일 보완과 비활동 스키마는 현재 운영에 반영되어 있으며, 2026-10-20 새 DB에서 저장과 새로고침 유지까지 확인했습니다.
 
 `pnpm test:db`는 PostgreSQL 15 이상 로컬 실행 파일이 있으면 workspace `tmp`의 독립 임시 클러스터와 포트 55432에서 전체 migration·장결·RLS를 실제 실행합니다. 운영 연결 설정과 기존 DB는 사용하지 않습니다. 필요하면 `TEST_POSTGRES_BIN`에 PostgreSQL bin 디렉터리를 지정합니다. 실행 파일이 없는 환경에서는 실제 DB 테스트가 skip되므로, 출시 검증에는 PostgreSQL을 설치한 환경에서 통과 결과가 필요합니다.
+
+## 2026-10-20 Supabase DB 통합
+
+운영 Seed는 **Quizeey 프로젝트의 전용 seed 스키마**를 사용한다.
+
+- 목적지: tfkhnrbshvyfmrzxqfmq / us-west-2.
+- 원본: rwkoxxdmfuscmxufuqvt. 최종 비교 후 anon/authenticated 쓰기를 차단했고 데이터는 보존했다.
+- 운영 사이트: https://seed-six-pearl.vercel.app
+- 최신 운영 배포: dpl_5vLFrnWdc8VMKBFTWKKmumcSmDRs / READY (초등부 큐티 명단 복사 문구 정리). DB 통합 최초 배포는 dpl_H8YdCUUakUPL62BuuumngxL2ufgm이다.
+- 브라우저/서버 client는 모두 db.schema = "seed"를 명시한다. URL과 publishable key는 같은 목적지 프로젝트의 값이어야 한다.
+
+### 선택 근거
+
+2026-10-20 실제 PostgreSQL 크기와 API gateway 로그:
+
+| 항목 | Seed | Rubricheck | Quizeey |
+| --- | ---: | ---: | ---: |
+| 전체 DB (10진 MB) | 27.35 | 13.95 | 47.39 |
+| 앱 테이블·인덱스·TOAST (MB) | 15.51 | 1.24 | 35.54 |
+| 10/19 21:00–10/20 21:00 UTC gateway 요청 | 0 | 215 | 7,309 |
+| 10/18 Vancouver 주일 00:00–24:00 요청 | 475 | 241 | 2,792 |
+| 조사 시 client 연결 / 최대 연결 | 7 / 60 | 7 / 60 | 10 / 60 |
+| Supabase Auth 사용자 | 0 | 0 | 1 |
+| 파일 Storage 객체 | 0 | 0 | 0 |
+| 지역 | us-west-2 | us-east-1 | us-west-2 |
+
+같은 24시간 범위와 주일 사용량을 비교했다. gateway 요청은 사용자 수나 SQL 실행 횟수가 아니며, 순간 연결에는 조사 연결도 포함된다. 누적 DB 통계는 초기화 시점이 달라 부하 순위에 사용하지 않았다. CPU/RAM 사용률·월 egress·실제 compute 등급·청구서는 연결 도구에서 제공하지 않아 확인하지 못했다.
+
+두 후보 모두 용량은 충분하다. Quizeey는 Seed와 같은 지역이고 관측된 일일 요청량은 평균 초당 0.09건 미만이다. Rubricheck에는 결제·크레딧 원장이 있어 별도로 유지하기로 했다. 이는 관측량과 업무 영향도를 바탕으로 한 판단이며 부하 테스트 결과는 아니다. 이전 후 목적지 DB는 약 57.24MB, Seed 관계는 약 9.51MB다. 원본의 여유 페이지·bloat는 논리 복사에 포함되지 않는다.
+
+### 비용과 원본 종료 — 남은 단계
+
+세 프로젝트는 같은 Pro 조직이다. Pro 기본요금은 프로젝트마다 추가되는 금액이 아니다. 프로젝트별 compute를 줄이는 것이 절감 요인이다. Micro 공식 단가는 시간당 US$0.01344, 월 약 US$10이며, 실제 절감액은 원본 compute 등급·활성 시간·부가 옵션에 따라 달라진다. 통합 자체가 전체 egress를 줄이지는 않는다.
+
+**현재 원본은 유료 조직에 남아 있어 비용 절감이 아직 시작되지 않았다.** Pro 프로젝트는 일시중지할 수 없다. 사용자는 원본 프로젝트 삭제를 명시 승인했으며 Supabase 대시보드에서 직접 처리하기로 했다. 연결 도구에는 프로젝트 삭제 기능이 없고, 사용자의 요청에 따라 CLI 로그인 시도를 취소했다. 마지막 조회에서 원본은 ACTIVE_HEALTHY였으며 삭제 완료는 아직 확인되지 않았다.
+
+- 검토한 대안: Free 조직으로 원본을 옮겨 보관할 수 있다. 사용자의 최종 선택은 원본 삭제다.
+- 사용자 선택: 이전 검증을 마친 원본 rwkoxxdmfuscmxufuqvt 삭제. 추가 백업은 요청하지 않았다. 삭제 완료 확인 전에는 비용 종료로 기록하지 않는다.
+- 독립 Free 프로젝트를 운영 DB로 쓰는 방안도 현재 용량에는 맞지만, 낮은 활동량 자동 중지와 백업 조건을 감수해야 한다. 현재는 앱 재작성 없이 기존 Pro 프로젝트를 공유했다.
+
+공식 근거: [Compute 과금](https://supabase.com/docs/guides/platform/manage-your-usage/compute), [조직 과금과 포함량](https://supabase.com/docs/guides/platform/billing-on-supabase), [유료 프로젝트 중지 제한](https://supabase.com/docs/guides/platform/free-project-pausing).
+
+### 스키마·권한과 재현
+
+공유 프로젝트의 새 구축에는 **20261020212525_consolidate_seed_schema.sql 한 파일**을 적용한다. 202606…~202609… migration은 이전 단독 프로젝트의 public 이력이다. 이들을 Quizeey에 일괄 적용하면 안 된다. 누적 migration은 새 seed 스키마만 구축하며 기존 public/quizeey_content/quizeey_private 객체·데이터를 변경하지 않는다. 실제 데이터는 별도 복사한다.
+
+9개 테이블에 RLS와 기본 조직 범위를 유지했다. 제약 60개·독립 인덱스 26개·trigger 10개와 장결/비활동 RPC를 복제했다. RPC는 SECURITY INVOKER와 고정 search_path를 사용한다. anon/authenticated에는 CRUD만 주며 TRUNCATE/REFERENCES/TRIGGER는 허용하지 않는다.
+
+스키마는 독립 프로젝트와 같은 보안 경계가 아니다. 기본 조직 공개 접근 정책, 프로젝트 API 역할·관리자·compute·장애·백업은 공유한다. Quizeey의 공개 키도 같은 anon 역할이므로 교사별 보호를 제공하지 않는다.
+
+기존 노출 스키마가 public, graphql_public임을 확인하고 supabase/operations/expose-seed-api.sql로 seed를 추가했다. authenticator 역할의 PostgREST 설정 override이므로 향후 노출 목록도 기존 항목을 보존하며 SQL로 관리한다. 로컬 config.toml에도 seed를 추가했다.
+
+일회성 도구와 SQL은 supabase/operations에 있다.
+
+1. 비공개 test-results/operations/source.env에 원본 URL/공개 키, target-config.json에 목적지 URL/공개 키를 준비한다. 실제 값은 Git에 넣지 않는다.
+2. transfer-seed.mjs backup으로 9개 테이블을 페이지 단위로 읽고 Windows DPAPI CurrentUser로 암호화한다. 개인정보는 로그에 출력하지 않는다.
+3. 앱 연결 전 import-begin으로 user trigger만 잠시 끄고, 명시적 복사 허용 환경변수와 함께 copy를 실행한다. FK/RLS는 유지한다. 복사 후 import-finish로 trigger를 복원한다.
+4. 모든 행의 필드·사진·타임스탬프를 비교한다. 이번 작업은 SHA-256 비교와 별도 DB 측 행 수/정렬 해시 비교가 모두 일치했다.
+5. 원본 write-fence로 진행 중 작업 종료를 기다리고 새 쓰기를 막는다. 최종 해시가 다르면 최신 백업과 재동기화가 먼저다.
+6. 앱 환경과 배포를 전환하고 실제 저장/새로고침을 확인한다. 구버전 브라우저는 원본에 저장할 수 없으므로 새로고침한다.
+
+암호화 백업은 test-results/operations/seed-1792531798228.dpapi다. 같은 Windows 사용자로 복호화한다.
+
+    node supabase/operations/transfer-seed.mjs inspect test-results/operations/seed-1792531798228.dpapi
+
+copy는 운영 전환 전에만 source fence와 target import-begin을 확인한 뒤 실행한다. 허용값은 SEED_ALLOW_RESTORE = https://rwkoxxdmfuscmxufuqvt.supabase.co->https://tfkhnrbshvyfmrzxqfmq.supabase.co 이며, 작업 직후 환경변수를 제거한다.
+
+### 검증과 복구
+
+- ESLint·TypeScript·단위/컴포넌트 117개·격리 PostgreSQL 4개·mock E2E 30개·production build 통과.
+- 실제 새 DB에 연결한 Chromium 390px/1280px·WebKit 390px에서 비활동 체크/해제·새로고침 유지·AWANA 이동·가로 overflow 없음을 확인했다. 같은 검증을 운영 사이트에서도 통과했다.
+- 실제 출석·큐티·메모 합성 row 저장/재조회도 확인하고 합성 아이/출석/세션만 ID로 정리했다. 원본/목적지 9개 테이블 전체 행이 다시 일치했다.
+- Quizeey 기존 함수·관계 ACL·RLS fingerprint가 동일하다. 기존 18개 테이블 중 16개는 전체 해시도 동일했다. admin_sessions와 rate_windows는 운영 중 각각 1행 늘었다. 이전 작업은 이 테이블에 쓰지 않았으며 해당 값을 복원/덮어쓰기 하지 않았다.
+- Quizeey 홈페이지 HTTP 200. security advisor의 seed 관련 지적 없음. 다른 스키마의 기존 지적은 이번 범위에서 변경하지 않았다.
+
+목적지에서 저장이 시작된 뒤 오래된 원본으로 바로 rollback하면 최신 데이터가 사라진다. 목적지 쓰기를 잠그고 최신 데이터를 백업/검증한 뒤 원본으로 역동기화하고, 원본 권한과 URL/키를 복원해 검증된 배포를 올린다. 이전 Vercel 배포만 되돌리지 않는다. source-write-unfence.sql은 최신 데이터 동기화 후에만 사용한다.
+
+이번 배포는 검증한 workspace 소스를 직접 업로드했다. Git commit/push는 하지 않았다. **다음 Git 배포에도 이번 schema/client 변경이 반드시 포함되어야 한다.** 현재 운영 환경변수는 이미 Quizeey를 가리킨다.

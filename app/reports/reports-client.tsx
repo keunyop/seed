@@ -242,13 +242,19 @@ export function ReportsClient() {
         child: item.child,
         meta: `${item.className} · ${item.completions}회 완료`,
       }));
+      const copyText = ministryGroup === "elementary"
+        ? [
+          `${title} (총 ${bucket.participantCount}명)`,
+          ...bucket.participants.map((item) => `${item.child.name} - ${item.className}`),
+        ].join("\n")
+        : [title, ...items.map((item) => `${item.child.name} - ${item.meta}`)].join("\n");
 
       return {
         title,
         summary: `${bucket.participantCount}명`,
         emptyMessage: `이 달에는 ${activityLabel}을 3회 이상 완료한 아이가 없습니다.`,
         items,
-        copyText: [title, ...items.map((item) => `${item.child.name} - ${item.meta}`)].join("\n"),
+        copyText,
         initialViewMode: "grid" as const,
       };
     }

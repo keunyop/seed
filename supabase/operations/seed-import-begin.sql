@@ -1,0 +1,9 @@
+alter table seed.attendance_memos disable trigger user;
+alter table seed.attendance_records disable trigger user;
+alter table seed.attendance_sessions disable trigger user;
+alter table seed.child_parents disable trigger user;
+alter table seed.children disable trigger user;
+alter table seed.classes disable trigger user;
+alter table seed.family_open_app_state disable trigger user;
+alter table seed.organizations disable trigger user;
+alter table seed.teachers disable trigger user;

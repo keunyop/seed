@@ -54,6 +54,7 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
       "-o", "-h 127.0.0.1 -p 55432 -F", "-w", "-t", "20", "start",
     ]);
     sql("create role anon noinherit; create role authenticated noinherit; create role untrusted noinherit; create schema extensions; grant usage on schema public to anon, authenticated, untrusted;");
+    sql("create table public.quizeey_isolation_probe (value text); insert into public.quizeey_isolation_probe values ('unchanged'); alter table public.quizeey_isolation_probe enable row level security; create function public.quizeey_isolation_probe_fn() returns integer language sql as 'select 42';");
     const migrationRoot = join(process.cwd(), "supabase", "migrations");
     for (const name of readdirSync(migrationRoot).filter((file) => file.endsWith(".sql")).sort()) {
       sql(readFileSync(join(migrationRoot, name), "utf8"));
@@ -96,6 +97,10 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
     expect(output).toContain("LONG_ABSENCE_SQL_TESTS_PASSED");
   }, 30_000);
 
+  it("isolates the shared Seed schema, preserves existing public objects and enforces RLS", () => {
+    expect(sql(readFileSync(join(process.cwd(), "tests", "db", "seed-schema.sql"), "utf8")))
+      .toContain("SEED_SCHEMA_ISOLATION_PASSED");
+  }, 30_000);
   it("keeps inactive status independent and backfills only missing elementary registration dates", () => {
     const backfill = readFileSync(join(process.cwd(), "supabase", "migrations", "20260909000300_elementary_registration_backfill.sql"), "utf8");
     const testSql = readFileSync(join(process.cwd(), "tests", "db", "child-inactive.sql"), "utf8")

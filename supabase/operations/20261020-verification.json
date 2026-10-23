@@ -1,0 +1,120 @@
+{
+    "date":  "2026-10-20",
+    "sourceProject":  "rwkoxxdmfuscmxufuqvt",
+    "targetProject":  "tfkhnrbshvyfmrzxqfmq",
+    "targetSchema":  "seed",
+    "deploymentId":  "dpl_H8YdCUUakUPL62BuuumngxL2ufgm",
+    "sourceManifest":  [
+                           {
+                               "name":  "attendance_memos",
+                               "rows":  12,
+                               "hash":  "bc374f109b656ecbf232faa2ba2a6dfa"
+                           },
+                           {
+                               "name":  "attendance_records",
+                               "rows":  913,
+                               "hash":  "5ea96e0cfe37c87ab9c19aab0336542d"
+                           },
+                           {
+                               "name":  "attendance_sessions",
+                               "rows":  25,
+                               "hash":  "99a41a300d5da25753aa0918ce7279bb"
+                           },
+                           {
+                               "name":  "child_parents",
+                               "rows":  5,
+                               "hash":  "ea880c82ba7efb699229cefb186ffdd7"
+                           },
+                           {
+                               "name":  "children",
+                               "rows":  142,
+                               "hash":  "424bf295851edf1f6d57ae0ccdc29771"
+                           },
+                           {
+                               "name":  "classes",
+                               "rows":  18,
+                               "hash":  "df4508fb4661dd7b094ea19f9260c423"
+                           },
+                           {
+                               "name":  "family_open_app_state",
+                               "rows":  1,
+                               "hash":  "180dce7d892f47060c24afd2ff257eda"
+                           },
+                           {
+                               "name":  "organizations",
+                               "rows":  1,
+                               "hash":  "3e8e7f28101fccb872da6fa955438dd3"
+                           },
+                           {
+                               "name":  "teachers",
+                               "rows":  24,
+                               "hash":  "cf54c2f0243f59d8504de0f2d6b8e8b5"
+                           }
+                       ],
+    "targetManifest":  [
+                           {
+                               "name":  "attendance_memos",
+                               "rows":  12,
+                               "hash":  "bc374f109b656ecbf232faa2ba2a6dfa"
+                           },
+                           {
+                               "name":  "attendance_records",
+                               "rows":  913,
+                               "hash":  "5ea96e0cfe37c87ab9c19aab0336542d"
+                           },
+                           {
+                               "name":  "attendance_sessions",
+                               "rows":  25,
+                               "hash":  "99a41a300d5da25753aa0918ce7279bb"
+                           },
+                           {
+                               "name":  "child_parents",
+                               "rows":  5,
+                               "hash":  "ea880c82ba7efb699229cefb186ffdd7"
+                           },
+                           {
+                               "name":  "children",
+                               "rows":  142,
+                               "hash":  "424bf295851edf1f6d57ae0ccdc29771"
+                           },
+                           {
+                               "name":  "classes",
+                               "rows":  18,
+                               "hash":  "df4508fb4661dd7b094ea19f9260c423"
+                           },
+                           {
+                               "name":  "family_open_app_state",
+                               "rows":  1,
+                               "hash":  "180dce7d892f47060c24afd2ff257eda"
+                           },
+                           {
+                               "name":  "organizations",
+                               "rows":  1,
+                               "hash":  "3e8e7f28101fccb872da6fa955438dd3"
+                           },
+                           {
+                               "name":  "teachers",
+                               "rows":  24,
+                               "hash":  "cf54c2f0243f59d8504de0f2d6b8e8b5"
+                           }
+                       ],
+    "targetObjectsBefore":  [
+                                {
+                                    "fingerprint":  {
+                                                        "policies":  "b9f2fd565d0661f786650bd5c64403ba",
+                                                        "functions":  "834e8c4b5a3ce6644b12632fb2dcc76d",
+                                                        "relations":  "540113b48fc5cb89b44c5b6086482d43"
+                                                    }
+                                }
+                            ],
+    "billingRetirement":  "Source deletion approved; user will delete in Supabase dashboard. CLI login cancelled per user request. Last observed source ACTIVE_HEALTHY; billing end not yet verified.",
+    "tests":  {
+                  "unit":  117,
+                  "db":  4,
+                  "mockE2E":  30,
+                  "realBrowser":  [
+                                      "local chromium mobile/desktop and WebKit mobile",
+                                      "production chromium mobile/desktop and WebKit mobile"
+                                  ]
+              }
+}

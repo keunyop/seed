@@ -2,9 +2,19 @@ import { expect, test } from "@playwright/test";
 
 const ORGANIZATION_ID = "00000000-0000-0000-0000-000000000001";
 
-test("reports show accessible bar details, avatar/list views, and integrated memos", async ({ page }) => {
+test("reports show accessible bar details, avatar/list views, and integrated memos", async ({ page }, testInfo) => {
   const unexpectedMutations: string[] = [];
   const memoPatches: Array<Record<string, unknown>> = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          (window as Window & { copiedReportText?: string }).copiedReportText = text;
+        },
+      },
+    });
+  });
   await page.clock.setFixedTime(new Date("2026-07-11T12:00:00-07:00"));
 
   await page.route("**/rest/v1/**", async (route) => {
@@ -376,6 +386,12 @@ test("reports show accessible bar details, avatar/list views, and integrated mem
   await expect(dialog.getByRole("img", { name: "김출석 아바타" })).toBeVisible();
   await expect(dialog.getByRole("article")).toHaveCount(0);
   await expect(dialog.getByText("박큐티", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "명단 복사", exact: true }).click();
+  expect(await page.evaluate(() => (window as Window & { copiedReportText?: string }).copiedReportText))
+    .toBe("2026년 7월 큐티 완료자 (총 1명)\n김출석 - 새싹반");
+  await dialog.getByRole("button", { name: "목록", exact: true }).click();
+  await expect(dialog.getByText("새싹반 · 4회 완료")).toBeVisible();
+  await dialog.screenshot({ path: testInfo.outputPath("qt-copy-list.png") });
   await dialog.getByRole("button", { name: "통계 상세 닫기" }).click();
 
   await page.getByRole("button", { name: "7월 생일자 1명, 상세 보기" }).click();

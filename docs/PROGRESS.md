@@ -1,5 +1,61 @@
 # Progress
 
+## 2026-10-20 초등부 월별 큐티 명단 복사 문구 정리
+
+- 초등부 월별 큐티 완료자 명단 복사 제목을 YYYY년 M월 큐티 완료자 (총 N명)으로 변경했다. N은 해당 월의 실제 완료자 수다.
+- 복사된 개별 줄에는 이름 - 반만 출력하고 아이별 n회 완료 문구는 넣지 않는다. 화면의 완료자 기준/상세 횟수 및 AWANA·다른 통계 복사는 유지한다.
+- 기존 reports mock E2E에서 clipboard 문자열 자체와 기존 목록 상세를 검증했다. fixture는 실제로 4회 완료이므로 초기 추가 assertion의 3회를 바로잡아 최종 통과했다.
+- 검증: 관련 ESLint/TypeScript, report 컴포넌트 4개, Chromium 모바일/데스크톱·WebKit 통계 mock E2E 3개, production build 통과.
+- 운영 배포 dpl_5vLFrnWdc8VMKBFTWKKmumcSmDRs READY. https://seed-six-pearl.vercel.app 에 반영했다. 배포된 실제 앱 코드에서도 REST mock을 사용한 모바일 통계/clipboard E2E 1개 통과했다.
+- DB·권한·환경변수 변경과 운영 데이터 쓰기는 없다. 검증 결과/스크린샷은 test-results/qt-copy-final, test-results/qt-copy-production에 있다.
+- 현재 큐티 복사 작업은 완료했으며, 이전 원본 DB 삭제의 사용자 담당/미확인 기록이 있어 goal.md는 보존한다.
+
+
+## 2026-10-20 원본 Seed 삭제 승인 — 사용자 직접 처리
+
+- 사용자는 백업 없이도 원본 Supabase seed 프로젝트 삭제를 명시 승인했다. 원본 ID는 rwkoxxdmfuscmxufuqvt다.
+- 연결 도구에 프로젝트 삭제 기능이 없어 공식 CLI 인증을 준비했으나, 사용자가 대시보드에서 직접 삭제하고 Codex는 직접 가능한 작업만 수행하도록 요청했다. 인증 세션을 취소했으며 추가 로그인/토큰을 요청하지 않는다.
+- 삭제 직전 검증: 목적지 9개 테이블의 전체 행 정렬 해시가 최종 이전 snapshot과 계속 일치한다. 운영 배포는 READY다.
+- 마지막 읽기 전용 운영 확인: HTTP 200, REST 8건 모두 Quizeey의 seed schema로 조회, 쓰기 0건, 런타임 오류 0건, 모바일 390px overflow 없음.
+- 마지막 프로젝트 목록에는 원본 seed가 ACTIVE_HEALTHY로 남아 있었다. Codex는 원본 삭제를 실행하지 않았고 비용 종료 완료로 기록하지 않는다. 사용자 삭제 후 실제 목록에서 사라지는 확인이 남아 goal.md를 유지한다.
+- README/검증 증거에 최종 선택과 사용자 담당을 반영했다. 추가 백업/운영 데이터 변경은 없다.
+
+
+## 2026-10-20 Supabase DB를 Quizeey로 통합 — 원본 비용 종료 대기
+
+### 완료와 결정
+- 세 프로젝트 실제 용량·동일 24시간 요청·주일 사용·연결·Auth/Storage·지역과 공식 과금을 비교했다. 비교와 운영/복구 절차는 README의 DB 통합 절에 있다.
+- 원본 Seed 27.35MB, Rubricheck 13.95MB, Quizeey 47.39MB. 두 후보 모두 작지만 Quizeey는 기존 Seed와 같은 us-west-2이며 Rubricheck의 결제/크레딧 업무를 분리 유지할 수 있어 선택했다.
+- Quizeey에 seed 전용 schema, 9개 RLS 테이블, 60개 제약, 26개 독립 index, 10개 trigger, 장결/비활동 RPC를 구축했다. 기존 Quizeey public/업무 schema에 migration을 재실행하지 않았다.
+- 새 누적 migration: 20261020212525_consolidate_seed_schema.sql. 과거 public migration은 단독 프로젝트의 이력이며 공유 목적지에는 새 누적 파일만 적용한다.
+- 기존 노출 public, graphql_public을 확인하고 seed를 추가했다. authenticator의 PostgREST 역할 override이므로 향후 목록을 SQL로 관리한다.
+- 원본은 Windows DPAPI CurrentUser로 암호화하여 Git 제외 경로 test-results/operations/seed-1792531798228.dpapi에 보존했다. 복호화와 전체 필드 비교를 검증했다.
+- 최종 복사와 검증 뒤 원본에 write fence를 적용했다. in-flight 작업 종료를 위한 테이블 잠금을 먼저 얻고 anon/authenticated 신규 쓰기를 회수했다. 읽기 true, update/insert false를 실제 권한 쿼리로 확인했다.
+- 운영 환경과 workspace의 Supabase URL/공개 키를 Quizeey로 바꾸고 브라우저/서버 client의 schema를 seed로 지정했다.
+- 운영 배포 dpl_H8YdCUUakUPL62BuuumngxL2ufgm READY. https://seed-six-pearl.vercel.app 에 반영됐다. 검증한 workspace 소스를 직접 업로드했으며 Git commit/push는 하지 않았다. 다음 Git 배포에는 이번 변경을 반드시 포함해야 한다.
+
+### 검증
+- ESLint, TypeScript, 단위/컴포넌트 12 files / 117 tests 통과.
+- 격리 PostgreSQL 2 files / 4 tests 통과: 전체 migration, 기존 장결/비활동, seed RLS·타조직 차단·AWANA RPC 거부·TRUNCATE 불가·기존 public 데이터/함수 보존.
+- 처음 스키마 추출에서 FK가 참조하는 독립 unique index가 빠지는 문제를 로컬 테스트가 검출했다. 인덱스 추출과 생성 순서를 수정하고 최종 전체 테스트를 통과한 후에만 원격에 적용했다.
+- REST mock E2E Chromium 모바일/데스크톱·WebKit 모바일 30/30 통과. 출석 요청의 accept-profile/content-profile=seed도 검증했다.
+- production build 통과.
+- 실제 새 DB에 연결한 로컬 production 앱과 운영 앱 각각에서 390px 모바일, 1280px 데스크톱, 390px WebKit의 비활동 체크/해제·새로고침 유지·AWANA 전환·가로 overflow 없음을 확인했다. 합성 출석/큐티/메모 저장·재조회도 확인하고 ID를 한정해 모든 합성 자료를 정리했다.
+- 9개 테이블의 전체 행·모든 필드·사진·연락처·타임스탬프 SHA-256 비교 및 독립 DB 측 정렬 해시 비교 일치. 정확한 행 수: 조직 1, 교사 24, 반 18, 아이 142, 보호자 5, 세션 25, 출석 913, 메모 12, legacy JSON 1.
+- 현재 원본에는 비활동 열/함수가 이미 존재했다. 9/10 미완료 진단은 현재 상태와 다르며, 새 운영 앱에서 해당 기능의 실제 저장/재조회를 검증해 기존 비활동 문제도 확인 완료했다.
+- Quizeey 기존 함수·관계 ACL·RLS 정책 fingerprint 일치, 기존 18개 테이블 중 16개의 전체 해시 일치. admin_sessions/rate_windows는 운영 중 각각 1행 증가했다. 이전 작업은 이 테이블들에 쓰지 않았고 그 값을 되돌리지 않았다.
+- Quizeey 홈페이지 HTTP 200. security advisor에서 seed 관련 지적 없음. 다른 schema 기존 지적은 수정 범위에서 제외했다.
+- 스크린샷과 비공개 검증 자료는 test-results/operations, mock 결과는 test-results/db-consolidation에 있다.
+
+### 남은 작업과 위험
+- **원본 비용 종료는 미완료다.** 공식 정책상 Pro 프로젝트는 pause할 수 없고 먼저 Free 조직으로 옮기거나 삭제해야 한다. 초기 중지 계획은 이 정책을 확인한 후 정정했다.
+- 연결 Supabase 도구에는 프로젝트 이동/삭제가 없고, 공식 CLI는 Access token not provided를 반환했다. 사용자의 원본 정리 방식과 필요한 대시보드 작업 또는 CLI 로그인을 기다린다. 현재 원본 ACTIVE_HEALTHY이므로 기존 compute 비용이 계속 발생한다.
+- Micro 기준 원본 종료 후 월 약 US$10 절감 예상. 실제 compute 등급/부가 비용/월 청구서는 도구에서 확인하지 못했으므로 확정 청구액으로 표현하지 않는다.
+- 공유 schema는 독립 프로젝트 보안 경계가 아니다. 기존 기본 조직 공개 접근과 프로젝트 역할/키·관리자·compute·장애·백업은 공유한다.
+- 목적지 저장이 시작된 이후 원본이나 예전 Vercel 배포로 단순 rollback하지 않는다. 목적지 쓰기를 잠그고 최신 데이터를 역동기화/검증한 후 환경/권한/배포를 복원한다.
+- 원본 삭제는 별도 확인 사항이다. 비용 종료 조건이 남아 goal.md를 유지한다.
+
+
 ## 2026-09-10 비활동 저장 오류 진단 — 운영 migration 적용 대기
 
 - 운영 DB에 비활동 열이 누락되어 있다. 읽기 전용 GET children?select=is_inactive&limit=0이 HTTP 400 / PostgreSQL 42703 (column children.is_inactive does not exist)을 반환했다. 장결 long_absence_manual의 같은 조회는 HTTP 200이다.

@@ -13,6 +13,10 @@ test("mobile WebKit saves attendance rows immediately and memo separately", asyn
     const url = new URL(request.url());
     const table = url.pathname.split("/").at(-1) ?? "";
     const method = request.method();
+    if (method !== "OPTIONS") {
+      const header = ["GET", "HEAD"].includes(method) ? "accept-profile" : "content-profile";
+      expect(request.headers()[header]).toBe("seed");
+    }
     let body: unknown = null;
     try {
       body = request.postDataJSON();

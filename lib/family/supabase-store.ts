@@ -32,7 +32,7 @@ type RemoteStoreResult =
   | { ok: false; store: FamilyOpenStore; message: string };
 
 type FamilySupabaseClient = SupabaseClient<Database>;
-type Tables = Database["public"]["Tables"];
+type Tables = Database["seed"]["Tables"];
 type TeacherRow = Tables["teachers"]["Row"];
 type ClassRow = Tables["classes"]["Row"];
 type ChildRow = Tables["children"]["Row"];
@@ -50,6 +50,7 @@ function createFamilyOpenSupabaseClient() {
   }
 
   return createBrowserClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
+    db: { schema: "seed" },
     auth: {
       persistSession: false,
       autoRefreshToken: false,
