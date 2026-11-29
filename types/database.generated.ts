@@ -378,6 +378,10 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      qt_check_teacher: { Args: { p_teacher: string }; Returns: undefined };
+      qt_read: { Args: { p_date: string; p_teacher: string; p_edit?: boolean }; Returns: Json };
+      qt_save: { Args: { p_date: string; p_teacher: string; p_revision: number; p_questions: Json }; Returns: Json };
+      qt_command: { Args: { p_date: string; p_teacher: string; p_revision: number; p_action: string; p_choice?: number }; Returns: Json };
       set_child_inactive: {
         Args: { p_child_id: string; p_is_inactive: boolean };
         Returns: { child_id: string; is_inactive: boolean }[];

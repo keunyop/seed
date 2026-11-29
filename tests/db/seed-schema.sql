@@ -41,7 +41,7 @@ reset role;
 do $$ begin
  if (select value from public.quizeey_isolation_probe) <> 'unchanged' then raise exception 'Public data changed'; end if;
  if public.quizeey_isolation_probe_fn() <> 42 then raise exception 'Public function changed'; end if;
- if (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='seed' and c.relkind='r' and c.relrowsecurity) <> 9 then raise exception 'RLS missing'; end if;
+ if exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='seed' and c.relkind='r' and not c.relrowsecurity) then raise exception 'RLS missing'; end if;
  if exists(select 1 from pg_constraint co join pg_class c on c.oid=co.conrelid join pg_namespace n on n.oid=c.relnamespace join pg_class f on f.oid=co.confrelid join pg_namespace fn on fn.oid=f.relnamespace where n.nspname='seed' and co.contype='f' and fn.nspname<>'seed') then raise exception 'Cross application FK'; end if;
  if exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='seed' and p.prosecdef) then raise exception 'Definer function'; end if;
 end $$;

@@ -455,6 +455,11 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
           </div>
         </header>
         <LongAbsenceNotice />
+        {ministryGroup === "elementary" ? (
+          <Link className="mt-4 flex min-h-12 items-center justify-between rounded-xl border-2 border-duo-green bg-duo-green-light px-4 py-3 font-extrabold" href="/quiz">
+            <span>주간 QT 퀴즈</span><span>문제 준비 · 상영 →</span>
+          </Link>
+        ) : null}
 
         {viewMode === "monthly" ? (
           <MonthlyAttendanceOverview

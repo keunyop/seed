@@ -1,4 +1,24 @@
 # Progress
+## 2026-11-28 초등부 주간 QT 퀴즈 — 추가 인증 없이 기존 교사 선택 연결
+
+- 초등부 출석 → 주간 QT 퀴즈 메뉴, `/quiz` 교사 편집과 `/quiz/play` 상영 화면을 추가했다. 한·영 붙여넣기, 반복/명확한 무번호 블록, 누락 위치 보존, 정답 충돌/보기 누락 검증, 첫 주 예시, 직접 수정/저장을 구현했다.
+- 기존 `seed.children.id`, 기본 교회/elementary, `classes.name` 1–6학년, is_active/is_inactive와 기존 장결 RPC를 추적·재사용한다. 학생/출석 복제나 공식 출결 변경은 없다.
+- 추가 migration `20261129024542_weekly_qt_quiz.sql`: 주간 상태/문제와 ID 기반 추첨·응답, RLS/서버 전용 ACL, 고정 search_path/SECURITY INVOKER, 복합 FK, 행 잠금/revision, 단일 pending/정답 unique index.
+- 결석은 해당 예배 전체, 오답은 해당 문항, 정답은 해당 예배 및 바로 다음 달력 주에 제외한다. 미체크 출석은 참여 가능하고 휴회로 제외 기간을 이월하지 않는다. 서버 확정 결과를 별빛/양 떼/보물상자/풍선으로 공개하며 동작 줄이기는 짧은 페이드로 대체한다.
+- 전체 단위 129/129, 격리 PostgreSQL 6/6 통과. 명단 자격, 후보 0·1명, 결석/오답/정답/다음 주·다다음 주, 출석 원본 불변, 실제 두 DB 연결의 동시 추첨·채점, 예시 원문 보존을 검증했다.
+- 퀴즈 Playwright mock 6/6 통과: Chromium 모바일/데스크톱, WebKit 모바일. 4문항 진행, double-click/reload, 재추첨/오답/동작 줄이기, 390px/1280×720/1920×1080 overflow 및 보기/버튼 화면 내 배치 확인. test-results/qt-quiz-verified의 네 연출과 긴 보기·구절 캡처를 시각 검토했다.
+- 최종 lint/typecheck/production build 통과. 초기 입력 hydration 경합, 720p 하단 버튼 잘림, 테스트 stdout UTF-8 청크 디코딩 문제를 수정하고 재검증했다.
+- 사용자가 추가 인증 생략을 확정했다. API의 인증 대기 차단을 제거하고 기존 TeacherAuthProvider의 선택 ID를 헤더로 연결했다. 모든 RPC에서 활성 초등부/기본 교회 교사 범위를 확인하며, 신원 인증으로 표현하지 않는다. 편집 원본은 공유 접근이고 상영 정답 숨김·DB 직접 접근 제한은 유지한다.
+- 후속 검증: 전체 단위 130/130, 격리 DB 7/7, 브라우저 mock 6/6 통과. 실제 이름 선택→붙여넣기→저장→4문항 진행/새로고침과 선택 ID 헤더를 검증했다. Route/교사 선택 검사/Supabase client의 실제 요청을 로컬 SQL로 연결한 통합 테스트도 4문항 종료까지 통과했다. 이 테스트의 HTTP transport는 로컬 DB adapter이며 운영 PostgREST 연결 검증은 아니다.
+- 후속 최종 ESLint와 production build(TypeScript 검사 포함), diff check도 통과했다. 운영 DB/migration/환경/배포 변경 없음. 운영 적용 시 새 migration, 서버 SUPABASE_SECRET_KEY 설정과 배포 후 실제 연결 확인이 남아 있다. 사용/적용 안내는 README에 기록했고 이전 원본 프로젝트 정리 미완료 기록 때문에 goal.md를 보존한다.
+
+## 2026-10-25 초등부 아이 명단 CSV
+
+- 운영 seed 스키마의 기본 조직 elementary/is_active=true 68명을 가나다순으로 추출했다. 비활동 2명과 장결은 포함하고 삭제/보관 기록 및 AWANA는 제외했다.
+- 이름, 생년월일, 성별, 부모님 성함 4열만 포함한다. 날짜는 YYYY-MM-DD, 성별은 남자/여자, 부모 여러 명은 한 셀에서 쉼표로 연결한다. 미입력은 빈칸이다. 생년월일 미입력 10명, 부모 이름 미입력 67명이다.
+- 개인정보 CSV는 Git 제외 test-results/exports/seed-elementary-children-2026-10-25.csv에 UTF-8 BOM/CRLF로 저장했다. 실제 이름/생일/보호자 이름은 진행 문서에 기록하지 않았다.
+- 검증: 별도 DB COUNT 68명 일치, Import-Csv로 68행/4열/원본 모든 셀 일치, BOM/CRLF/복수 보호자 쉼표 재파싱 및 git check-ignore 통과. 앱 코드/DB 쓰기/스키마/배포 변경 없음.
+- 현재 CSV 작업은 완료했다. 기존 원본 프로젝트 삭제 확인 대기 기록을 보존하므로 goal.md는 유지한다.
 
 ## 2026-10-20 초등부 월별 큐티 명단 복사 문구 정리
 
@@ -1494,3 +1514,9 @@
 
 ### 다음 단계
 - 운영 반영에는 재배포가 필요하다.
+
+## 2026-10-25 CSV 학년 추가 검증 완료
+- [x] 이름 다음 학년 열을 추가한 68행/5열 CSV를 생성했다. 학년은 같은 조직/그룹의 등록 반 이름 1~6학년으로 확인했고 생년월일로 추정하지 않았다.
+- 기존 임시 파일이 현재 작업공간에 없어 동일 대상/가나다순으로 운영 DB를 읽기 전용 재조회해 재생성했다. 이전 파일과 직접 셀 비교는 불가했으며, 현재 DB 원본과 모든 셀을 대조했다.
+- Import-Csv로 전 셀/헤더/행 수 검증, 별도 DB 학년별 인원 7/12/15/10/9/15명 일치, UTF-8 BOM/CRLF/Git 제외 검증 통과.
+- 산출물: test-results/exports/seed-elementary-children-2026-10-25.csv. DB 쓰기/앱/배포 변경 없음. 기존 미완료 목표는 보존한다.
