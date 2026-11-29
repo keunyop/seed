@@ -14,6 +14,7 @@ export function QuizPlayer({ date }: { date: string }) {
   const quizRequest = useQuizRequest();
   const sound = useQuizAudio();
   const playSound = sound.play;
+  const stopSound = sound.stop;
   const [view, setView] = useState<QuizView | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -30,9 +31,12 @@ export function QuizPlayer({ date }: { date: string }) {
 
   const accept = useCallback((incoming: QuizView | null, animate: boolean) => {
     setLoaded(true);
-    if (!incoming || incoming.revision < currentRevision.current) return;
+    if (!incoming || incoming.revision < currentRevision.current) return false;
     currentRevision.current = incoming.revision;
     setView(incoming);
+    if (incoming.stage === "draft") {
+      setAnimation(null); setCelebrate(false); setScripture(false); stopSound();
+    }
     if (incoming.draw && !seenDraws.current.has(incoming.draw.id)) {
       seenDraws.current.add(incoming.draw.id);
       if (animate && incoming.stage === "presenter") {
@@ -40,7 +44,8 @@ export function QuizPlayer({ date }: { date: string }) {
         playSound(incoming.draw.effect, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       }
     }
-  }, [playSound]);
+    return true;
+  }, [playSound, stopSound]);
 
   const refresh = useCallback(async () => {
     try { accept(await quizRequest<QuizView | null>(`/api/quiz?date=${date}&mode=play`), false); setError(""); }
@@ -67,7 +72,7 @@ export function QuizPlayer({ date }: { date: string }) {
     lock.current = true; setBusy(true); setError(""); setCelebrate(false);
     try {
       const incoming = await quizRequest<QuizView & { conflict?: boolean }>("/api/quiz", { method: "POST", body: JSON.stringify({ date, revision: view.revision, action, choice }) });
-      accept(incoming, !incoming.conflict);
+      if (!accept(incoming, !incoming.conflict)) return;
       if (incoming.conflict) setError("다른 화면에서 진행되어 최신 상태를 불러왔습니다.");
       if (action === "answer" && incoming.correct && !incoming.conflict) { setCelebrate(true); sound.play("correct"); }
       setScripture(action === "reveal" && !incoming.conflict);
@@ -85,9 +90,10 @@ export function QuizPlayer({ date }: { date: string }) {
   }
   return <div className="qt-stage" ref={stageRef}>
     <header className="qt-toolbar"><Link href="/quiz">← 편집</Link><span>{date}</span>
-      <button aria-pressed={!sound.muted} onClick={sound.toggle}>{sound.muted ? "소리 꺼짐" : "소리 켜짐"}</button>
+      <button aria-pressed={sound.enabled} onClick={sound.toggle}>{sound.enabled ? "소리 끄기" : "소리 켜기"}</button>
       <button onClick={() => void fullscreen()}>전체화면</button>
     </header>
+    {sound.error ? <p className="qt-error" role="alert">{sound.error}</p> : null}
     {error ? <div role="alert" className="qt-error">{error}<button onClick={() => void refresh()}>현재 상태 다시 불러오기</button></div> : null}
     {!loaded ? <p className="qt-center" role="status">퀴즈를 불러오고 있어요…</p> : !view ? <div className="qt-center"><h1>저장된 퀴즈가 없어요.</h1><Link href="/quiz">교사 화면에서 네 문제 등록하기</Link></div> : <>
       <div className="qt-meta"><strong>{view.position}/4</strong><span>{view.position % 2 ? "저학년 · Grades 1–3" : "고학년 · Grades 4–6"}</span></div>

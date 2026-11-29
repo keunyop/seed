@@ -126,6 +126,10 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
     expect(sql(readFileSync(join(process.cwd(), "tests", "db", "qt-quiz.sql"), "utf8")))
       .toContain("QT_QUIZ_SQL_TESTS_PASSED");
   }, 30_000);
+  it("lists scoped quizzes and resets finished/in-progress history without changing questions or attendance", () => {
+    expect(sql(readFileSync(join(process.cwd(), "tests", "db", "qt-library.sql"), "utf8")))
+      .toContain("QT_LIBRARY_SQL_TESTS_PASSED");
+  }, 30_000);
   it("serializes real simultaneous tabs and saves the bilingual example verbatim", async () => {
     const questions = parseQuiz(EXAMPLE_KO, EXAMPLE_EN).questions;
     sql(`insert into seed.organizations(id,slug,name) values ('00000000-0000-0000-0000-000000000001','race','Race');
@@ -158,6 +162,15 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
     }
     expect(new Set(effects.slice(0, 8)).size).toBe(8);
     expect(effects[8]).not.toBe(effects[7]);
+    const reset = `set role service_role; select seed.qt_reset('2026-12-06','race-teacher',${revision});`;
+    const resets = await Promise.allSettled([concurrentSql(reset), concurrentSql(reset)]);
+    expect(resets.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(resets.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const resetView = JSON.parse((resets.find((result) => result.status === "fulfilled") as PromiseFulfilledResult<string>).value.trim());
+    expect(resetView.stage).toBe("draft");
+    expect(resetView.revision).toBe(revision + 1);
+    expect(resetView.questions).toEqual(questions);
+    expect(JSON.parse((await concurrentSql(`set role service_role; select seed.qt_command('2026-12-06','race-teacher',${revision},'answer',2);`)).trim()).conflict).toBe(true);
     sql("delete from seed.qt_draws; delete from seed.qt_quizzes; delete from seed.children where id like 'race-%'; delete from seed.classes where id='race-class'; delete from seed.teachers where id='race-teacher'; delete from seed.organizations where slug='race';");
   }, 30_000);
   it("connects passwordless HTTP handlers and Supabase RPC payloads to real quiz transactions", async () => {
@@ -174,11 +187,12 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
       expect(new Headers(init?.headers).get("content-profile")).toBe("seed");
       const p = JSON.parse(String(init?.body));
       const name = url.pathname.split("/").pop();
-      expect(["qt_read", "qt_save", "qt_command"]).toContain(name);
-      const args = [quote(p.p_date), quote(p.p_teacher)];
+      expect(["qt_read", "qt_save", "qt_command", "qt_list", "qt_reset"]).toContain(name);
+      const args = name === "qt_list" ? [quote(p.p_teacher)] : [quote(p.p_date), quote(p.p_teacher)];
       if (name === "qt_read") args.push(quote(p.p_edit));
       if (name === "qt_save") args.push(quote(p.p_revision), quote(JSON.stringify(p.p_questions)));
       if (name === "qt_command") args.push(quote(p.p_revision), quote(p.p_action), quote(p.p_choice));
+      if (name === "qt_reset") args.push(quote(p.p_revision));
       try {
         const output = await concurrentSql(`set role service_role; select seed.${name}(${args.join(",")});`);
         return Response.json(JSON.parse(output.trim()));
@@ -218,6 +232,14 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
         await act(state.position === 4 ? "finish" : "next");
       }
       expect(state.stage).toBe("finished");
+      const library = await (await read("list")).json();
+      expect(library).toHaveLength(1);
+      expect(library[0]).toMatchObject({ date: "2026-11-29", stage: "finished", position: 4 });
+      expect(library[0].questions).toBeUndefined();
+      await act("reset");
+      expect(state.stage).toBe("draft");
+      expect(state.questions).toEqual(questions);
+      expect((await (await read("play")).json()).position).toBe(1);
     } finally {
       vi.unstubAllGlobals(); vi.unstubAllEnvs();
       sql("delete from seed.qt_draws; delete from seed.qt_quizzes; delete from seed.children where id like 'http-%'; delete from seed.classes where id like 'http-%'; delete from seed.teachers where id='http-teacher'; delete from seed.organizations where slug='http-test';");

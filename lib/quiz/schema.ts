@@ -13,7 +13,7 @@ export const questionsSchema = z.array(questionSchema).length(4);
 export const saveQuizSchema = z.object({ date: z.iso.date(), revision: z.number().int().min(0), questions: questionsSchema });
 export const commandSchema = z.object({
   date: z.iso.date(), revision: z.number().int().min(0),
-  action: z.enum(["start", "draw", "absent", "answer", "reveal", "next", "finish"]),
+  action: z.enum(["start", "draw", "absent", "answer", "reveal", "next", "finish", "reset"]),
   choice: z.number().int().min(1).max(3).optional(),
 });
 export type Translation = z.infer<typeof translationSchema>;
@@ -22,6 +22,8 @@ export type QuizCommand = z.infer<typeof commandSchema>;
 export const QUIZ_EFFECTS = ["star", "sheep", "treasure", "balloon", "rocket", "flower", "wave", "rainbow"] as const;
 export type QuizEffect = typeof QUIZ_EFFECTS[number];
 export type QuizStage = "draft" | "ready" | "presenter" | "wrong" | "exhausted" | "revealed" | "finished";
+export type QuizSummary = { date: string; stage: QuizStage; position: number; revision: number };
+export type SavedQuiz = { date: string; revision: number; stage: QuizStage; questions: QuizQuestion[] };
 export type QuizView = {
   date: string; revision: number; position: number; stage: QuizStage;
   question?: { ko: Pick<Translation, "question" | "options">; en: Pick<Translation, "question" | "options"> };

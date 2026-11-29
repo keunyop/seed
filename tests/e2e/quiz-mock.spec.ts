@@ -33,6 +33,9 @@ async function installQuizMock(page: Page) {
   }
   await page.route("**/api/quiz?**", (route) => {
     expect(route.request().headers()["x-seed-teacher-id"]).toBe("quiz-teacher");
+    if (new URL(route.request().url()).searchParams.get("mode") === "list") {
+      return route.fulfill({ json: saved ? [{ date: "2026-11-29", revision, stage, position }] : [] });
+    }
     const edit = new URL(route.request().url()).searchParams.get("mode") === "edit";
     return route.fulfill({ json: saved ? edit ? { date: "2026-11-29", revision, stage, questions } : view() : null });
   });
@@ -55,6 +58,10 @@ async function installQuizMock(page: Page) {
     if (command.action === "answer") { choice = command.choice; stage = choice === questions[position - 1].ko.answer ? "revealed" : "wrong"; }
     if (command.action === "next") { position++; stage = "ready"; currentDraw = undefined; choice = undefined; }
     if (command.action === "finish") stage = "finished";
+    if (command.action === "reset") {
+      stage = "draft"; position = 1; currentDraw = undefined; choice = undefined;
+      return route.fulfill({ json: { date: "2026-11-29", revision, stage, questions } });
+    }
     return route.fulfill({ json: view() });
   });
   return { commands };
@@ -142,6 +149,26 @@ test("teacher paste, preview, save, four bilingual questions and recover after r
   expect(new Set(actualEffects).size).toBe(4);
   expect(mock.commands.filter((command) => command === "answer")).toHaveLength(4);
   await expect(page.getByRole("heading", { name: "오늘도 말씀과 함께 자랐어요!" })).toBeVisible();
+  await page.getByRole("link", { name: "교사 화면으로 돌아가기" }).click();
+  await expect(page.getByRole("button", { name: "2026-11-29 완료" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("quiz-library.png") });
+  await page.getByRole("button", { name: "2026-11-29 완료" }).click();
+  await expect(page.getByLabel("1번 한국어 질문")).toBeDisabled();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "진행 리셋", exact: true }).click();
+  expect(mock.commands).not.toContain("reset");
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("다음 주 제외도 취소");
+    await dialog.accept();
+  });
+  await page.getByRole("button", { name: "진행 리셋", exact: true }).click();
+  await expect(page.getByRole("button", { name: "2026-11-29 시작 전" })).toBeVisible();
+  await expect(page.getByLabel("1번 한국어 질문")).toBeEnabled();
+  await expect(page.getByLabel("4번 English 해설과 성경 구절")).toHaveValue(parseQuiz(EXAMPLE_KO, EXAMPLE_EN).questions[3].en.explanation);
+  expect(mock.commands.filter((command) => command === "reset")).toHaveLength(1);
+  await page.reload();
+  await page.getByRole("button", { name: "2026-11-29 시작 전" }).click();
+  await expect(page.getByRole("link", { name: "상영 화면 열기 →" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -168,6 +195,14 @@ test("absent redraw, wrong answer and reduced motion keep answers hidden", async
   await expect(page.getByTestId("quiz-draw")).toBeHidden({ timeout: 1000 });
   await expect(page.locator(".qt-presenter")).toContainText("친구3");
   expect(mock.commands).toEqual(["start", "draw", "absent", "answer", "draw"]);
+  await page.getByRole("link", { name: "← 편집", exact: true }).click();
+  await page.getByRole("button", { name: "2026-11-29 진행 중 · 1/4" }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "진행 리셋", exact: true }).click();
+  await expect(page.getByRole("button", { name: "2026-11-29 시작 전" })).toBeVisible();
+  await page.getByRole("link", { name: "상영 화면 열기 →" }).click();
+  await expect(page.getByRole("button", { name: "시작", exact: true })).toBeVisible();
+  await expect(page.locator(".qt-presenter")).toBeHidden();
 });
 
 test("eight distinct draw scenes, synthesized audio, mute and correct celebration", async ({ page }, testInfo) => {
@@ -180,6 +215,22 @@ test("eight distinct draw scenes, synthesized audio, mute and correct celebratio
       const count = Number(sessionStorage.getItem("quiz-audio-starts") ?? 0);
       sessionStorage.setItem("quiz-audio-starts", String(count + 1));
       return original.apply(this, args);
+    };
+    const createGain = AudioContext.prototype.createGain;
+    AudioContext.prototype.createGain = function () {
+      const gain = createGain.call(this);
+      const meter = this.createAnalyser();
+      gain.connect(meter);
+      const samples = new Float32Array(meter.fftSize);
+      const until = performance.now() + 2500;
+      const sample = () => {
+        meter.getFloatTimeDomainData(samples);
+        const peak = Math.max(...samples.map(Math.abs));
+        sessionStorage.setItem("quiz-audio-peak", String(Math.max(peak, Number(sessionStorage.getItem("quiz-audio-peak") ?? 0))));
+        if (performance.now() < until) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      return gain;
     };
   });
   await installQuizMock(page);
@@ -198,10 +249,15 @@ test("eight distinct draw scenes, synthesized audio, mute and correct celebratio
   await page.getByRole("button", { name: "시작", exact: true }).click();
   const audioCount = () => page.evaluate(() => Number(sessionStorage.getItem("quiz-audio-starts") ?? 0));
   expect(await audioCount()).toBe(0); // No sound from loading/start alone.
+  if (supportsAudio) {
+    await page.getByRole("button", { name: "소리 끄기" }).click();
+    await page.getByRole("button", { name: "소리 켜기" }).click();
+    await expect.poll(audioCount).toBe(2); // Immediate confirmation, no quiz mutation.
+  }
   const effects: string[] = [];
   for (let i = 0; i < 8; i++) {
     const before = await audioCount();
-    if (i === 7) await page.getByRole("button", { name: "소리 켜짐" }).click();
+    if (i === 7 && supportsAudio) await page.getByRole("button", { name: "소리 끄기" }).click();
     await page.getByRole("button", { name: i === 0 ? "발표자 뽑기" : "안 왔어요 · 다시 뽑기", exact: true }).click();
     const draw = page.getByTestId("quiz-draw");
     await expect(draw).toBeVisible();
@@ -215,7 +271,13 @@ test("eight distinct draw scenes, synthesized audio, mute and correct celebratio
     await expect(draw).toBeHidden({ timeout: 6000 });
   }
   expect(effects).toEqual(QUIZ_EFFECTS);
-  await page.getByRole("button", { name: "소리 꺼짐" }).click();
+  if (supportsAudio) expect(await page.evaluate(() => Number(sessionStorage.getItem("quiz-audio-peak")))).toBeGreaterThan(0.01);
+  await page.getByRole("button", { name: "소리 켜기" }).click();
+  if (supportsAudio) await expect(page.getByRole("button", { name: "소리 끄기" })).toBeVisible();
+  else {
+    await expect(page.getByRole("button", { name: "소리 켜기" })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".qt-stage [role=alert]")).toContainText("소리를 지원하지 않아요");
+  }
   const beforeCorrect = await audioCount();
   await page.getByRole("button", { name: /^보기 2:/ }).click();
   await expect(page.getByTestId("quiz-celebration")).toBeVisible();

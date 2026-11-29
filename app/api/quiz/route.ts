@@ -24,9 +24,13 @@ function databaseFailure(error: { message: string; code?: string }) {
 export async function GET(request: NextRequest) {
   try {
     const teacher = selectedQuizTeacher(request);
+    const mode = request.nextUrl.searchParams.get("mode");
+    if (mode === "list") {
+      const { data, error } = await createQuizServerClient().rpc("qt_list", { p_teacher: teacher });
+      return error ? databaseFailure(error) : json(data);
+    }
     const date = z.iso.date().safeParse(request.nextUrl.searchParams.get("date"));
     if (!date.success) return json({ message: "예배 날짜를 선택해 주세요." }, 400);
-    const mode = request.nextUrl.searchParams.get("mode");
     if (mode !== "edit" && mode !== "play") return json({ message: "조회 화면을 확인해 주세요." }, 400);
     const { data, error } = await createQuizServerClient().rpc("qt_read", { p_date: date.data, p_teacher: teacher, p_edit: mode === "edit" });
     return error ? databaseFailure(error) : json(data);
@@ -52,6 +56,10 @@ async function mutate(request: NextRequest, save: boolean) {
     const parsed = commandSchema.safeParse(body);
     if (!parsed.success) return json({ message: "현재 퀴즈 화면에서 다시 시도해 주세요." }, 400);
     const { date, revision, action, choice } = parsed.data;
+    if (action === "reset") {
+      const { data, error } = await client.rpc("qt_reset", { p_date: date, p_teacher: teacher, p_revision: revision });
+      return error ? databaseFailure(error) : json(data);
+    }
     const { data, error } = await client.rpc("qt_command", { p_date: date, p_teacher: teacher, p_revision: revision, p_action: action, p_choice: choice });
     return error ? databaseFailure(error) : json(data);
   } catch (error) { return failure(error); }

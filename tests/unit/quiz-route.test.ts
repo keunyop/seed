@@ -34,6 +34,17 @@ describe("quiz HTTP boundaries", () => {
     await GET(readRequest("play"));
     expect(mocks.rpc).toHaveBeenCalledWith("qt_read", { p_date: "2026-11-29", p_teacher: "selected-teacher", p_edit: false });
   });
+  it("lists saved quizzes without requiring a date or requesting questions", async () => {
+    await GET(new NextRequest("http://localhost:3000/api/quiz?mode=list", { headers: { "x-seed-teacher-id": "selected-teacher" } }));
+    expect(mocks.rpc).toHaveBeenCalledWith("qt_list", { p_teacher: "selected-teacher" });
+  });
+  it("sends an explicit reset through the same origin and teacher checks", async () => {
+    expect((await POST(request("POST", { date: "2026-11-29", revision: 20, action: "reset" }))).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith("qt_reset", { p_date: "2026-11-29", p_teacher: "selected-teacher", p_revision: 20 });
+    mocks.rpc.mockClear();
+    expect((await POST(request("POST", { date: "2026-11-29", revision: 20, action: "reset" }, "https://other.example"))).status).toBe(403);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it("rejects a teacher outside the active elementary roster when the database refuses", async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "QUIZ_FORBIDDEN" } });
     expect((await GET(readRequest("edit", "awana-teacher"))).status).toBe(403);

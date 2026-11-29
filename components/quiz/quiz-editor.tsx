@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PressableButton } from "@/components/ui/pressable-button";
 import { parseQuiz } from "@/lib/quiz/parser";
 import { EXAMPLE_EN, EXAMPLE_KO } from "@/lib/quiz/example";
-import { emptyQuestions, questionProblems, questionsSchema, type QuizQuestion, type Translation } from "@/lib/quiz/schema";
+import { emptyQuestions, questionProblems, questionsSchema, type QuizSummary, type SavedQuiz, type Translation } from "@/lib/quiz/schema";
 import { useQuizRequest } from "@/lib/quiz/client";
 
-type SavedQuiz = { date: string; revision: number; stage: string; questions: QuizQuestion[] };
 const fieldClass = "mt-1 w-full min-w-0 rounded-xl border-2 border-cloud-gray bg-white p-3 text-base text-almost-black";
 const subscribeHydration = () => () => {};
 
@@ -46,8 +45,30 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [library, setLibrary] = useState<QuizSummary[]>([]);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [listBusy, setListBusy] = useState(false);
+  const [listError, setListError] = useState("");
   const lock = useRef(false);
+  const listRequest = useRef(0);
   const readonly = stage !== "draft";
+
+  const refreshList = useCallback(async (signal?: AbortSignal) => {
+    const requestId = ++listRequest.current;
+    setListBusy(true); setListError("");
+    try {
+      const items = await quizRequest<QuizSummary[]>("/api/quiz?mode=list", { signal });
+      if (!signal?.aborted && requestId === listRequest.current) { setLibrary(items); setListLoaded(true); }
+    } catch (e) {
+      if (!signal?.aborted && requestId === listRequest.current) setListError(e instanceof Error ? e.message : "목록을 불러오지 못했어요.");
+    } finally { if (!signal?.aborted && requestId === listRequest.current) setListBusy(false); }
+  }, [quizRequest]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => void refreshList(controller.signal), 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [refreshList]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -56,15 +77,16 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
     return () => window.removeEventListener("beforeunload", prevent);
   }, [dirty]);
 
-  async function load() {
-    if (lock.current || !date) return;
+  async function load(selectedDate = date) {
+    if (lock.current || !selectedDate) return;
     if (dirty && !window.confirm("저장하지 않은 편집을 버리고 선택한 날짜를 열까요?")) return;
     lock.current = true; setBusy(true); setError(""); setMessage("");
     try {
-      const saved = await quizRequest<SavedQuiz | null>(`/api/quiz?date=${date}&mode=edit`);
+      const saved = await quizRequest<SavedQuiz | null>(`/api/quiz?date=${selectedDate}&mode=edit`);
       setQuestions(saved?.questions ?? emptyQuestions()); setRevision(saved?.revision ?? 0); setStage(saved?.stage ?? "draft");
-      setLoadedDate(date); setDirty(false); setKo(""); setEn(""); setWarnings([]);
+      setDate(selectedDate); setLoadedDate(selectedDate); setDirty(false); setKo(""); setEn(""); setWarnings([]);
       setMessage(saved ? "불러왔습니다." : "원문을 붙여넣어 주세요.");
+      void refreshList();
     } catch (e) { setError(e instanceof Error ? e.message : "불러오지 못했습니다."); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -75,7 +97,21 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
     try {
       const saved = await quizRequest<SavedQuiz>("/api/quiz", { method: "PUT", body: JSON.stringify({ date, revision, questions }) });
       setRevision(saved.revision); setQuestions(saved.questions); setDirty(false); setMessage("저장했습니다.");
+      void refreshList();
     } catch (e) { setError(e instanceof Error ? e.message : "저장하지 못했습니다. 입력은 남아 있습니다."); }
+    finally { lock.current = false; setBusy(false); }
+  }
+
+  async function reset() {
+    if (lock.current || !readonly || date !== loadedDate) return;
+    if (!window.confirm("진행·추첨·정답 기록을 지우고 1번부터 다시 시작할까요?\n문제는 유지되며 정답자의 다음 주 제외도 취소됩니다.")) return;
+    lock.current = true; setBusy(true); setError(""); setMessage("");
+    try {
+      const saved = await quizRequest<SavedQuiz>("/api/quiz", { method: "POST", body: JSON.stringify({ date, revision, action: "reset" }) });
+      setRevision(saved.revision); setStage(saved.stage); setQuestions(saved.questions);
+      setDirty(false); setKo(""); setEn(""); setWarnings([]); setMessage("리셋했습니다.");
+      void refreshList();
+    } catch (e) { setError(e instanceof Error ? e.message : "리셋하지 못했어요. 퀴즈를 다시 열어 주세요."); }
     finally { lock.current = false; setBusy(false); }
   }
 
@@ -86,6 +122,18 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
   return <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 pb-24">
     <div><Link className="font-bold text-[#0b79b7]" href="/attendance">← 출석부</Link>
       <h1 className="mt-4 font-heading-ko text-4xl">주간 QT 퀴즈</h1></div>
+    <section aria-labelledby="quiz-library-title" className="space-y-3 rounded-xl border-2 border-cloud-gray p-4">
+      <div className="flex items-center justify-between gap-3"><h2 id="quiz-library-title" className="text-xl font-bold">등록된 퀴즈</h2>
+        <button className="min-h-11 px-3 font-bold text-[#0b79b7] disabled:opacity-50" disabled={listBusy || busy} onClick={() => void refreshList()}>목록 새로고침</button></div>
+      {listError ? <p role="alert" className="text-red-800">{listError}</p> : null}
+      {listBusy && !listLoaded ? <p role="status">목록을 불러오는 중…</p> : null}
+      {listLoaded && !library.length ? <p>등록된 퀴즈가 없어요.</p> : null}
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{library.map((item) => <button key={item.date} disabled={busy} aria-pressed={loadedDate === item.date && date === item.date}
+        className={`flex min-h-16 items-center justify-between gap-3 rounded-xl border-2 p-3 text-left disabled:opacity-50 ${loadedDate === item.date && date === item.date ? "border-duo-green bg-duo-green-light" : "border-cloud-gray bg-white"}`}
+        onClick={() => void load(item.date)}>
+        <strong>{item.date}</strong><span className="text-sm">{item.stage === "draft" ? "시작 전" : item.stage === "finished" ? "완료" : `진행 중 · ${item.position}/4`}</span>
+      </button>)}</div>
+    </section>
     <div className="flex flex-wrap items-end gap-3">
       <label className="min-w-0">예배 날짜<input type="date" aria-label="예배 날짜" className={fieldClass} value={date} disabled={busy || !hydrated} onChange={(e) => setDate(e.target.value)} /></label>
       <PressableButton disabled={busy || !date} onClick={() => void load()}>주간 퀴즈 열기</PressableButton>
@@ -94,7 +142,8 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
     {message ? <p role="status" className="rounded-xl bg-duo-green-light p-4">{message}</p> : null}
     {busy ? <p role="status">처리 중…</p> : null}
     {loadedDate && loadedDate === date ? <>
-      {readonly ? <p className="rounded-xl border-2 p-4">진행 중 · 문제 수정 불가</p> : <section className="space-y-4 rounded-xl border-2 border-cloud-gray p-4">
+      {readonly ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 p-4"><p>{stage === "finished" ? "완료" : "진행 중"} · 문제 수정 불가</p>
+        <button disabled={busy} className="min-h-12 rounded-xl border-2 border-red-200 bg-white px-4 font-bold text-red-800 disabled:opacity-50" onClick={() => void reset()}>진행 리셋</button></div> : <section className="space-y-4 rounded-xl border-2 border-cloud-gray p-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">한·영 원문 붙여넣기</h2>
           <PressableButton disabled={busy} onClick={() => { setKo(EXAMPLE_KO); setEn(EXAMPLE_EN); importText(EXAMPLE_KO, EXAMPLE_EN); }}>첫 주 예시 불러오기</PressableButton></div>
         <div className="grid gap-4 md:grid-cols-2">
