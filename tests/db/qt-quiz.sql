@@ -46,9 +46,11 @@ begin
  end loop;
  v:=seed.qt_save('2026-11-29','qt-teacher',0,qs);
  select id into qid from seed.qt_quizzes where service_date='2026-11-29';
+ if (select count(*) from seed.qt_roster_rows(qid))<>6 then raise exception 'Roster grade/inactive/long absence/organization scope'; end if;
  if (select array_agg(child_id order by child_id) from seed.qt_candidates(qid)) <> array['qt-child-1','qt-child-2','qt-child-3'] then raise exception 'Candidate scope/unmarked inclusion'; end if;
  begin perform seed.qt_save('2026-11-30','qt-teacher',0,qs); raise exception 'Duplicate calendar week'; exception when raise_exception then if sqlerrm<>'QUIZ_CONFLICT' then raise; end if; end;
- v:=seed.qt_command('2026-11-29','qt-teacher',1,'start');
+ v:=seed.qt_set_roster('2026-11-29','qt-teacher',1,array(select child_id from seed.qt_roster_rows(qid) where reason is null));
+ v:=seed.qt_command('2026-11-29','qt-teacher',(v->>'revision')::integer,'start');
  if v->>'stage'<>'ready' or v->'question'->'ko' ? 'answer' or v ? 'solution' then raise exception 'Solution leaked'; end if;
  rev:=(v->>'revision')::integer;
  v:=seed.qt_command('2026-11-29','qt-teacher',rev,'draw');

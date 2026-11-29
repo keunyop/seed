@@ -44,7 +44,8 @@ begin
    begin perform seed.qt_list(t); raise exception 'Teacher list scope'; exception when insufficient_privilege then null; end;
    begin perform seed.qt_reset('2026-11-29',t,1); raise exception 'Teacher reset scope'; exception when insufficient_privilege then null; end;
  end loop;
- v:=seed.qt_command('2026-11-29','lib-teacher',1,'start');
+ v:=seed.qt_set_roster('2026-11-29','lib-teacher',1,array(select child_id from seed.qt_roster_rows(qid) where reason is null));
+ v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'start');
  for question_number in 1..4 loop
    v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'draw');
    v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'answer',2);
@@ -59,7 +60,8 @@ begin
  begin perform seed.qt_reset('2026-11-29','lib-teacher',rev); raise exception 'Stale reset'; exception when raise_exception then if sqlerrm<>'QUIZ_CONFLICT' then raise; end if; end;
  -- A late answer from the old presenter cannot change the newly reset quiz.
  if not (seed.qt_command('2026-11-29','lib-teacher',rev,'answer',2)->>'conflict')::boolean then raise exception 'Stale answer'; end if;
- v:=seed.qt_command('2026-11-29','lib-teacher',rev+1,'start');
+ v:=seed.qt_set_roster('2026-11-29','lib-teacher',rev+1,array(select child_id from seed.qt_roster_rows(qid) where reason is null));
+ v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'start');
  v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'draw');
  v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'absent');
  v:=seed.qt_command('2026-11-29','lib-teacher',(v->>'revision')::integer,'answer',1);

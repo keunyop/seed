@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { QUIZ_EFFECTS, type QuizEffect } from "./schema";
+import type { QuizEffect } from "./schema";
+import { quizScore } from "./score";
 
 // Synthesized locally: no downloads, autoplay, microphone or external service.
 export function useQuizAudio() {
@@ -62,20 +63,17 @@ export function useQuizAudio() {
     if (ctx.state !== "running" && resuming.current) await resuming.current;
     if (ticket !== generation.current || mutedRef.current || context.current !== ctx) return;
     if (ctx.state !== "running") { setReady(false); return; }
-    const index = kind === "correct" || kind === "test" ? 0 : QUIZ_EFFECTS.indexOf(kind);
-    const base = 260 + index * 28;
-    const notes = kind === "correct" ? [523, 659, 784, 1047, 784, 1047]
-      : kind === "test" ? [660, 880]
-      : reduced ? [base * 2] : [base, base * 1.25, base * 1.5, base * 1.25, base * 1.5, base * 2];
-    notes.forEach((frequency, i) => {
+    const started = ctx.currentTime + 0.02;
+    quizScore(kind, reduced).forEach((note) => {
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
-      const start = ctx.currentTime + 0.02 + i * (kind === "correct" ? 0.13 : 0.34);
-      const duration = kind === "correct" ? 0.32 : 0.22;
-      oscillator.type = kind === "correct" || index % 2 === 0 ? "sine" : "triangle";
-      oscillator.frequency.setValueAtTime(frequency, start);
+      const start = started + note.at;
+      const duration = note.duration;
+      oscillator.type = note.wave;
+      oscillator.frequency.setValueAtTime(note.hz, start);
+      if (note.endHz) oscillator.frequency.exponentialRampToValueAtTime(note.endHz, start + duration);
       gain.gain.setValueAtTime(0, start);
-      gain.gain.linearRampToValueAtTime(0.11, start + 0.025);
+      gain.gain.linearRampToValueAtTime(note.volume, start + Math.min(.018, duration / 4));
       gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
       oscillator.connect(gain); gain.connect(ctx.destination);
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); voices.current = voices.current.filter((v) => v !== oscillator); };

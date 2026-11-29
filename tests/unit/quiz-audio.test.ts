@@ -26,7 +26,7 @@ describe("quiz sound readiness", () => {
     act(() => { void result.current.unlock(); void result.current.play("star"); });
     expect(audio.starts).not.toHaveBeenCalled();
     await act(async () => { audio.resume(); await Promise.resolve(); });
-    expect(audio.starts).toHaveBeenCalledTimes(6);
+    expect(audio.starts.mock.calls.length).toBeGreaterThan(30);
     expect(result.current.enabled).toBe(true);
   });
 

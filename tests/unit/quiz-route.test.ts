@@ -14,6 +14,15 @@ const request = (method: string, body: unknown, origin = "http://localhost:3000"
 const readRequest = (mode: string, teacher = "selected-teacher") => new NextRequest(`http://localhost:3000/api/quiz?date=2026-11-29&mode=${mode}`, { headers: { "x-seed-teacher-id": teacher } });
 beforeEach(() => { vi.resetAllMocks(); mocks.client.mockReturnValue({ rpc: mocks.rpc }); mocks.rpc.mockResolvedValue({ data: {}, error: null }); });
 describe("quiz HTTP boundaries", () => {
+  it("reads the participant roster and validates ID lists before writing", async () => {
+    await GET(readRequest("participants"));
+    expect(mocks.rpc).toHaveBeenCalledWith("qt_roster", { p_date: "2026-11-29", p_teacher: "selected-teacher" });
+    await POST(request("POST", { date: "2026-11-29", revision: 3, action: "participants", ids: ["child-1"] }));
+    expect(mocks.rpc).toHaveBeenCalledWith("qt_set_roster", { p_date: "2026-11-29", p_teacher: "selected-teacher", p_revision: 3, p_ids: ["child-1"] });
+    mocks.rpc.mockClear();
+    expect((await POST(request("POST", { date: "2026-11-29", revision: 3, action: "participants", ids: [null] }))).status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it("requires a selected teacher without introducing a password or session", async () => {
     expect((await GET(readRequest("edit", ""))).status).toBe(400);
     expect((await GET(readRequest("edit", "invalid teacher"))).status).toBe(400);

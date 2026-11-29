@@ -130,6 +130,9 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
     expect(sql(readFileSync(join(process.cwd(), "tests", "db", "qt-library.sql"), "utf8")))
       .toContain("QT_LIBRARY_SQL_TESTS_PASSED");
   }, 30_000);
+  it("persists participation, rejects ineligible IDs and only excludes actual previous winners", () => {
+    expect(sql(readFileSync(join(process.cwd(), "tests", "db", "qt-participants.sql"), "utf8"))).toContain("QT_PARTICIPANTS_PASSED");
+  }, 30_000);
   it("serializes real simultaneous tabs and saves the bilingual example verbatim", async () => {
     const questions = parseQuiz(EXAMPLE_KO, EXAMPLE_EN).questions;
     sql(`insert into seed.organizations(id,slug,name) values ('00000000-0000-0000-0000-000000000001','race','Race');
@@ -138,30 +141,36 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
       insert into seed.children(id,organization_id,class_id,name,registered_at) select 'race-'||n,'00000000-0000-0000-0000-000000000001','race-class','Synthetic',current_date from generate_series(1,20)n;
       set role service_role;
       select seed.qt_save('2026-11-29','race-teacher',0,$quiz$${JSON.stringify(questions)}$quiz$::jsonb);
-      select seed.qt_command('2026-11-29','race-teacher',1,'start');`);
-    const draw = "begin; set role service_role; select seed.qt_command('2026-11-29','race-teacher',2,'draw'); select pg_sleep(0.2); commit;";
+      select seed.qt_set_roster('2026-11-29','race-teacher',1,array(select child_id from seed.qt_roster_rows((select id from seed.qt_quizzes where service_date='2026-11-29'))));
+      select seed.qt_command('2026-11-29','race-teacher',2,'start');`);
+    const draw = "begin; set role service_role; select seed.qt_command('2026-11-29','race-teacher',3,'draw'); select pg_sleep(0.2); commit;";
     const draws = await Promise.all([concurrentSql(draw), concurrentSql(draw)]);
     const drawResults = draws.map((output) => JSON.parse(output.split("\n").find((line) => line.startsWith("{"))!));
     expect(drawResults[0].presenter.id).toBe(drawResults[1].presenter.id);
     expect(drawResults[0].draw.id).toBe(drawResults[1].draw.id);
     expect(drawResults.filter((result) => result.conflict)).toHaveLength(1);
-    const answer = "set role service_role; select seed.qt_command('2026-11-29','race-teacher',3,'answer',2);";
+    const answer = "set role service_role; select seed.qt_command('2026-11-29','race-teacher',4,'answer',2);";
     const answers = await Promise.all([concurrentSql(answer), concurrentSql(answer)]);
     expect(answers.filter((output) => output.includes('"conflict": true'))).toHaveLength(1);
     expect(sql("select count(*) as exactly_one_correct from seed.qt_draws where outcome='correct';")).toMatch(/exactly_one_correct[\s\S]*1/);
     const saved = await concurrentSql("set role service_role; select seed.qt_read('2026-11-29','race-teacher',true);");
     expect(JSON.parse(saved.trim()).questions).toEqual(questions);
-    // One complete eight-effect bag, followed by its boundary. Absence redraws
+    // One complete fourteen-effect bag, followed by its boundary. Absence redraws
     // consume the same persisted sequence as ordinary draws.
-    sql(`set role service_role; select seed.qt_save('2026-12-06','race-teacher',0,$quiz$${JSON.stringify(questions)}$quiz$::jsonb); select seed.qt_command('2026-12-06','race-teacher',1,'start');`);
+    sql(`set role service_role; select seed.qt_save('2026-12-06','race-teacher',0,$quiz$${JSON.stringify(questions)}$quiz$::jsonb);`);
+    const rosterSave = "begin; set role service_role; select seed.qt_set_roster('2026-12-06','race-teacher',1,array(select child_id from seed.qt_roster_rows((select id from seed.qt_quizzes where service_date='2026-12-06')) where reason is null)); select pg_sleep(0.1); commit;";
+    const rosterResults = await Promise.allSettled([concurrentSql(rosterSave), concurrentSql(rosterSave)]);
+    expect(rosterResults.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(rosterResults.filter(r => r.status === "rejected")).toHaveLength(1);
+    sql("set role service_role; select seed.qt_command('2026-12-06','race-teacher',2,'start');");
     const effects: string[] = [];
-    let revision = 2;
-    for (let i = 0; i < 9; i++) {
+    let revision = 3;
+    for (let i = 0; i < 15; i++) {
       const result = JSON.parse((await concurrentSql(`set role service_role; select seed.qt_command('2026-12-06','race-teacher',${revision},'${i === 0 ? "draw" : "absent"}');`)).trim());
       effects.push(result.draw.effect); revision = result.revision;
     }
-    expect(new Set(effects.slice(0, 8)).size).toBe(8);
-    expect(effects[8]).not.toBe(effects[7]);
+    expect(new Set(effects.slice(0, 14)).size).toBe(14);
+    expect(effects[14]).not.toBe(effects[13]);
     const reset = `set role service_role; select seed.qt_reset('2026-12-06','race-teacher',${revision});`;
     const resets = await Promise.allSettled([concurrentSql(reset), concurrentSql(reset)]);
     expect(resets.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -187,12 +196,13 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
       expect(new Headers(init?.headers).get("content-profile")).toBe("seed");
       const p = JSON.parse(String(init?.body));
       const name = url.pathname.split("/").pop();
-      expect(["qt_read", "qt_save", "qt_command", "qt_list", "qt_reset"]).toContain(name);
+      expect(["qt_read", "qt_save", "qt_command", "qt_list", "qt_reset", "qt_roster", "qt_set_roster"]).toContain(name);
       const args = name === "qt_list" ? [quote(p.p_teacher)] : [quote(p.p_date), quote(p.p_teacher)];
       if (name === "qt_read") args.push(quote(p.p_edit));
       if (name === "qt_save") args.push(quote(p.p_revision), quote(JSON.stringify(p.p_questions)));
       if (name === "qt_command") args.push(quote(p.p_revision), quote(p.p_action), quote(p.p_choice));
       if (name === "qt_reset") args.push(quote(p.p_revision));
+      if (name === "qt_set_roster") args.push(quote(p.p_revision), `array[${p.p_ids.map(quote).join(",")}]::text[]`);
       try {
         const output = await concurrentSql(`set role service_role; select seed.${name}(${args.join(",")});`);
         return Response.json(JSON.parse(output.trim()));
@@ -220,6 +230,11 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
         expect(result.status).toBe(200);
         state = await result.json();
       };
+      const roster = await (await read("participants")).json();
+      expect(roster.children).toHaveLength(4);
+      const prepared = await POST(request("POST", { date: "2026-11-29", revision: state.revision, action: "participants", ids: roster.children.map((c: { id: string }) => c.id) }));
+      expect(prepared.status).toBe(200);
+      state = await prepared.json();
       await act("start");
       for (const answer of [2, 3, 1, 2]) {
         await act("draw");

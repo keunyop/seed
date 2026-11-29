@@ -4,7 +4,7 @@ import { parseQuiz } from "../../lib/quiz/parser";
 import type { QuizCommand, QuizEffect, QuizView } from "../../lib/quiz/schema";
 import { QUIZ_EFFECTS } from "../../lib/quiz/schema";
 
-async function installQuizMock(page: Page) {
+async function installQuizMock(page: Page, extraChildren = 0) {
   // UI verification only. Real candidate selection, transactions and ACLs are
   // verified by the isolated PostgreSQL suite, not duplicated by this mock.
   await page.route("**/rest/v1/**", (route) => route.fulfill({ json:
@@ -20,6 +20,15 @@ async function installQuizMock(page: Page) {
   let drawCount = 0;
   let currentDraw: QuizView["draw"];
   let choice: number | undefined;
+  let participantIds: string[] | null = null;
+  const participants = [
+    { id: "lower-1", name: "참여친구", grade: 1, reason: null },
+    { id: "lower-2", name: "지난주오답", grade: 2, reason: null },
+    { id: "upper-1", name: "결석친구", grade: 4, reason: null },
+    { id: "upper-2", name: "지난주정답", grade: 5, reason: "previous_winner" },
+    ...Array.from({ length: extraChildren }, (_, i) => ({ id: `extra-${i}`, name: `테스트친구${i + 1}`, grade: i % 6 + 1, reason: null })),
+  ];
+  const roster = () => ({ date: "2026-11-29", revision, stage, confirmed: participantIds !== null, children: participants.map(c => ({ ...c, selected: !c.reason && (participantIds === null || participantIds.includes(c.id)) })) });
   const commands: string[] = [];
   const effects: QuizEffect[] = [...QUIZ_EFFECTS, "sheep", "star"];
   function view(): QuizView {
@@ -36,12 +45,19 @@ async function installQuizMock(page: Page) {
     if (new URL(route.request().url()).searchParams.get("mode") === "list") {
       return route.fulfill({ json: saved ? [{ date: "2026-11-29", revision, stage, position }] : [] });
     }
+    if (new URL(route.request().url()).searchParams.get("mode") === "participants") return route.fulfill({ json: roster() });
     const edit = new URL(route.request().url()).searchParams.get("mode") === "edit";
     return route.fulfill({ json: saved ? edit ? { date: "2026-11-29", revision, stage, questions } : view() : null });
   });
   await page.route("**/api/quiz", async (route) => {
     expect(route.request().headers()["x-seed-teacher-id"]).toBe("quiz-teacher");
     const body = route.request().postDataJSON();
+    if (body.action === "participants") {
+      expect(body.revision).toBe(revision);
+      expect(body.ids).not.toContain("upper-2");
+      participantIds = body.ids; revision++;
+      return route.fulfill({ json: roster() });
+    }
     if (route.request().method() === "PUT") {
       expect(body.questions).toEqual(questions);
       saved = true; revision++;
@@ -59,12 +75,13 @@ async function installQuizMock(page: Page) {
     if (command.action === "next") { position++; stage = "ready"; currentDraw = undefined; choice = undefined; }
     if (command.action === "finish") stage = "finished";
     if (command.action === "reset") {
+      participantIds = null;
       stage = "draft"; position = 1; currentDraw = undefined; choice = undefined;
       return route.fulfill({ json: { date: "2026-11-29", revision, stage, questions } });
     }
     return route.fulfill({ json: view() });
   });
-  return { commands };
+  return { commands, selectedIds: () => participantIds };
 }
 
 async function readAllPages(section: Locator) {
@@ -79,6 +96,46 @@ async function readAllPages(section: Locator) {
   }
   throw new Error("Explanation pagination did not finish");
 }
+
+test("admin roster defaults, deselection, previous winner reason and saved selection", async ({ page }, testInfo) => {
+  const mock = await installQuizMock(page, 24);
+  await page.goto("/quiz");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await page.getByLabel("예배 날짜").fill("2026-11-29");
+  await page.getByRole("button", { name: "주간 퀴즈 열기" }).click();
+  await page.getByRole("button", { name: "첫 주 예시 불러오기" }).click();
+  await page.getByRole("button", { name: "네 문항 저장", exact: true }).click();
+  await page.getByRole("button", { name: "4번 고학년 정답 ②" }).click();
+  await expect(page.getByLabel("4번 한국어 질문")).toBeVisible();
+  await expect(page.getByLabel("1번 한국어 질문")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("admin-editor.png"), fullPage: true });
+  await page.getByRole("button", { name: "상영 화면 열기 →" }).click();
+  const modal = page.getByRole("dialog", { name: "참여 아이들" });
+  await expect(modal.getByRole("checkbox", { name: "참여친구 1학년", exact: true })).toBeChecked();
+  await expect(modal.getByRole("checkbox", { name: "지난주오답 2학년", exact: true })).toBeChecked();
+  const winner = modal.getByRole("checkbox", { name: "지난주정답 5학년", exact: true });
+  await expect(winner).not.toBeChecked(); await expect(winner).toBeDisabled();
+  await expect(modal.getByText("지난주 정답자", { exact: true })).toBeVisible();
+  await modal.getByRole("checkbox", { name: "결석친구 4학년", exact: true }).uncheck();
+  await expect(modal.getByText("26명 참여", { exact: true })).toBeVisible();
+  expect(await modal.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  const proceed = modal.getByRole("button", { name: "참여 확정 · 상영하기" });
+  expect(await proceed.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("participants.png") });
+  await modal.getByRole("button", { name: "참여 확정 · 상영하기" }).click();
+  await expect(page.getByRole("button", { name: "시작", exact: true })).toBeVisible();
+  expect(mock.selectedIds()).toHaveLength(26);
+  expect(mock.selectedIds()).toEqual(expect.arrayContaining(["lower-1", "lower-2"]));
+  expect(mock.selectedIds()).not.toContain("upper-1");
+  expect(mock.selectedIds()).not.toContain("upper-2");
+  await page.getByRole("link", { name: "← 편집", exact: true }).click();
+  await page.getByRole("button", { name: "2026-11-29 시작 전" }).click();
+  await page.getByRole("button", { name: "상영 화면 열기 →" }).click();
+  await expect(modal.getByRole("checkbox", { name: "결석친구 4학년", exact: true })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+});
 
 test("teacher paste, preview, save, four bilingual questions and recover after refresh", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
@@ -95,7 +152,8 @@ test("teacher paste, preview, save, four bilingual questions and recover after r
   await expect(page.getByLabel("3번 한국어 해설과 성경 구절")).toHaveValue(/\n.*\n\(이사야 40:11\)/);
   await expect(page.getByLabel("4번 English 정답")).toHaveValue("2");
   await page.getByRole("button", { name: "네 문항 저장", exact: true }).click();
-  await page.getByRole("link", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "참여 확정 · 상영하기" }).click();
   if (testInfo.project.name === "chromium-desktop") await page.setViewportSize({ width: 1920, height: 1080 });
   await page.getByRole("button", { name: "시작", exact: true }).click();
   const actualEffects: string[] = [];
@@ -168,7 +226,7 @@ test("teacher paste, preview, save, four bilingual questions and recover after r
   expect(mock.commands.filter((command) => command === "reset")).toHaveLength(1);
   await page.reload();
   await page.getByRole("button", { name: "2026-11-29 시작 전" }).click();
-  await expect(page.getByRole("link", { name: "상영 화면 열기 →" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "상영 화면 열기 →" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -181,7 +239,8 @@ test("absent redraw, wrong answer and reduced motion keep answers hidden", async
   await page.getByRole("button", { name: "주간 퀴즈 열기" }).click();
   await page.getByRole("button", { name: "첫 주 예시 불러오기" }).click();
   await page.getByRole("button", { name: "네 문항 저장", exact: true }).click();
-  await page.getByRole("link", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "참여 확정 · 상영하기" }).click();
   await page.getByRole("button", { name: "시작", exact: true }).click();
   await page.getByRole("button", { name: "발표자 뽑기", exact: true }).click();
   await expect(page.getByTestId("quiz-draw")).toBeHidden({ timeout: 1000 });
@@ -200,13 +259,15 @@ test("absent redraw, wrong answer and reduced motion keep answers hidden", async
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "진행 리셋", exact: true }).click();
   await expect(page.getByRole("button", { name: "2026-11-29 시작 전" })).toBeVisible();
-  await page.getByRole("link", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "참여 확정 · 상영하기" }).click();
   await expect(page.getByRole("button", { name: "시작", exact: true })).toBeVisible();
   await expect(page.locator(".qt-presenter")).toBeHidden();
 });
 
-test("eight distinct draw scenes, synthesized audio, mute and correct celebration", async ({ page }, testInfo) => {
+test("fourteen distinct draw scenes, synthesized audio, mute and correct celebration", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
+  if (testInfo.project.name === "chromium-desktop") await page.setViewportSize({ width: 1280, height: 720 });
   await page.addInitScript(() => {
     // Observe the real Web Audio implementation rather than replacing playback.
     if (typeof OscillatorNode === "undefined") return;
@@ -245,7 +306,8 @@ test("eight distinct draw scenes, synthesized audio, mute and correct celebratio
   await page.getByRole("button", { name: "주간 퀴즈 열기" }).click();
   await page.getByRole("button", { name: "첫 주 예시 불러오기" }).click();
   await page.getByRole("button", { name: "네 문항 저장", exact: true }).click();
-  await page.getByRole("link", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "참여 확정 · 상영하기" }).click();
   await page.getByRole("button", { name: "시작", exact: true }).click();
   const audioCount = () => page.evaluate(() => Number(sessionStorage.getItem("quiz-audio-starts") ?? 0));
   expect(await audioCount()).toBe(0); // No sound from loading/start alone.
@@ -255,14 +317,14 @@ test("eight distinct draw scenes, synthesized audio, mute and correct celebratio
     await expect.poll(audioCount).toBe(2); // Immediate confirmation, no quiz mutation.
   }
   const effects: string[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < QUIZ_EFFECTS.length; i++) {
     const before = await audioCount();
-    if (i === 7 && supportsAudio) await page.getByRole("button", { name: "소리 끄기" }).click();
+    if (i === QUIZ_EFFECTS.length - 1 && supportsAudio) await page.getByRole("button", { name: "소리 끄기" }).click();
     await page.getByRole("button", { name: i === 0 ? "발표자 뽑기" : "안 왔어요 · 다시 뽑기", exact: true }).click();
     const draw = page.getByTestId("quiz-draw");
     await expect(draw).toBeVisible();
     effects.push((await draw.getAttribute("data-effect"))!);
-    if (supportsAudio && i < 7) await expect.poll(audioCount).toBeGreaterThan(before);
+    if (supportsAudio && i < QUIZ_EFFECTS.length - 1) await expect.poll(audioCount).toBeGreaterThan(before);
     else expect(await audioCount()).toBe(before);
     if (i >= 4 && testInfo.project.name === "chromium-desktop") {
       await page.waitForTimeout(2100);
