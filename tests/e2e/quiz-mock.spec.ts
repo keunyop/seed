@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { EXAMPLE_EN, EXAMPLE_KO } from "../../lib/quiz/example";
 import { parseQuiz } from "../../lib/quiz/parser";
 import type { QuizCommand, QuizEffect, QuizView } from "../../lib/quiz/schema";
+import { QUIZ_EFFECTS } from "../../lib/quiz/schema";
 
 async function installQuizMock(page: Page) {
   // UI verification only. Real candidate selection, transactions and ACLs are
@@ -20,7 +21,7 @@ async function installQuizMock(page: Page) {
   let currentDraw: QuizView["draw"];
   let choice: number | undefined;
   const commands: string[] = [];
-  const effects: QuizEffect[] = ["star", "sheep", "treasure", "balloon", "sheep", "star"];
+  const effects: QuizEffect[] = [...QUIZ_EFFECTS, "sheep", "star"];
   function view(): QuizView {
     const q = questions[position - 1];
     return { date: "2026-11-29", revision, position, stage,
@@ -59,6 +60,19 @@ async function installQuizMock(page: Page) {
   return { commands };
 }
 
+async function readAllPages(section: Locator) {
+  let text = "";
+  for (let count = 0; count < 100; count++) {
+    const viewport = section.locator(".qt-page-viewport");
+    await expect.poll(() => viewport.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    text += await section.locator(".qt-page-text:not(.qt-page-measure)").textContent();
+    const next = section.getByRole("button", { name: "다음 해설 페이지" });
+    if (await next.isDisabled()) return text;
+    await next.click();
+  }
+  throw new Error("Explanation pagination did not finish");
+}
+
 test("teacher paste, preview, save, four bilingual questions and recover after refresh", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const mock = await installQuizMock(page);
@@ -95,7 +109,9 @@ test("teacher paste, preview, save, four bilingual questions and recover after r
       await page.screenshot({ path: testInfo.outputPath(`question-${i}-720p.png`) });
       expect(await page.locator(".qt-options").evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true);
       expect(await page.locator(".qt-actions").evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true);
-      await page.setViewportSize({ width: 1920, height: 1080 });
+    }
+    for (const option of await page.locator(".qt-option").all()) {
+      expect(await option.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }
     if (i === 0) {
       await page.reload();
@@ -104,17 +120,24 @@ test("teacher paste, preview, save, four bilingual questions and recover after r
     }
     const answer = [2, 3, 1, 2][i];
     await page.getByRole("button", { name: new RegExp(`^보기 ${answer}:`) }).dblclick();
+    await expect(page.getByTestId("quiz-celebration")).toBeVisible();
+    if (i === 0) await page.screenshot({ path: testInfo.outputPath("confetti.png") });
     await expect(page.locator(".qt-explanation")).toBeVisible();
-    await expect(page.getByRole("button", { name: "다음 문제", exact: true }).or(page.getByRole("button", { name: "마치기", exact: true }))).toBeVisible();
+    const solution = page.getByRole("dialog");
+    await expect(solution).toBeVisible();
+    expect(await solution.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+    const question = parseQuiz(EXAMPLE_KO, EXAMPLE_EN).questions[i];
+    expect(await readAllPages(page.getByRole("region", { name: "한국어 해설", exact: true }))).toBe(question.ko.explanation);
+    expect(await readAllPages(page.getByRole("region", { name: "English explanation", exact: true }))).toBe(question.en.explanation);
     if (i === 3) {
-      await page.getByRole("button", { name: "말씀 보기", exact: true }).click();
       await page.getByRole("button", { name: "English", exact: true }).click();
-      await expect(page.locator(".qt-scripture")).toContainText("Isaiah 40:8");
+      await expect(page.locator(".qt-page-nav span")).toHaveText(/^1 \/ /);
+      expect(await readAllPages(page.getByRole("region", { name: "English explanation", exact: true }))).toContain("Isaiah 40:8");
       await expect(page.locator(".qt-celebrate")).toBeHidden();
       await page.screenshot({ path: testInfo.outputPath("scripture.png"), fullPage: true });
     }
-    expect(await page.locator(".qt-stage").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.getByRole("button", { name: i === 3 ? "마치기" : "다음 문제", exact: true }).click();
+    expect(await page.locator(".qt-stage").evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    await solution.getByRole("button", { name: i === 3 ? "마치기" : "다음 문제", exact: true }).click();
   }
   expect(new Set(actualEffects).size).toBe(4);
   expect(mock.commands.filter((command) => command === "answer")).toHaveLength(4);
@@ -145,4 +168,71 @@ test("absent redraw, wrong answer and reduced motion keep answers hidden", async
   await expect(page.getByTestId("quiz-draw")).toBeHidden({ timeout: 1000 });
   await expect(page.locator(".qt-presenter")).toContainText("친구3");
   expect(mock.commands).toEqual(["start", "draw", "absent", "answer", "draw"]);
+});
+
+test("eight distinct draw scenes, synthesized audio, mute and correct celebration", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    // Observe the real Web Audio implementation rather than replacing playback.
+    if (typeof OscillatorNode === "undefined") return;
+    const original = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      const count = Number(sessionStorage.getItem("quiz-audio-starts") ?? 0);
+      sessionStorage.setItem("quiz-audio-starts", String(count + 1));
+      return original.apply(this, args);
+    };
+  });
+  await installQuizMock(page);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/quiz");
+  // Playwright WebKit on Windows does not expose Web Audio. Verify its silent
+  // fallback; Chromium below exercises actual oscillator scheduling and mute.
+  const supportsAudio = await page.evaluate(() => typeof AudioContext !== "undefined");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await page.getByLabel("예배 날짜").fill("2026-11-29");
+  await page.getByRole("button", { name: "주간 퀴즈 열기" }).click();
+  await page.getByRole("button", { name: "첫 주 예시 불러오기" }).click();
+  await page.getByRole("button", { name: "네 문항 저장", exact: true }).click();
+  await page.getByRole("link", { name: "상영 화면 열기 →" }).click();
+  await page.getByRole("button", { name: "시작", exact: true }).click();
+  const audioCount = () => page.evaluate(() => Number(sessionStorage.getItem("quiz-audio-starts") ?? 0));
+  expect(await audioCount()).toBe(0); // No sound from loading/start alone.
+  const effects: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const before = await audioCount();
+    if (i === 7) await page.getByRole("button", { name: "소리 켜짐" }).click();
+    await page.getByRole("button", { name: i === 0 ? "발표자 뽑기" : "안 왔어요 · 다시 뽑기", exact: true }).click();
+    const draw = page.getByTestId("quiz-draw");
+    await expect(draw).toBeVisible();
+    effects.push((await draw.getAttribute("data-effect"))!);
+    if (supportsAudio && i < 7) await expect.poll(audioCount).toBeGreaterThan(before);
+    else expect(await audioCount()).toBe(before);
+    if (i >= 4 && testInfo.project.name === "chromium-desktop") {
+      await page.waitForTimeout(2100);
+      await page.screenshot({ path: testInfo.outputPath(`new-effect-${i}.png`) });
+    }
+    await expect(draw).toBeHidden({ timeout: 6000 });
+  }
+  expect(effects).toEqual(QUIZ_EFFECTS);
+  await page.getByRole("button", { name: "소리 꺼짐" }).click();
+  const beforeCorrect = await audioCount();
+  await page.getByRole("button", { name: /^보기 2:/ }).click();
+  await expect(page.getByTestId("quiz-celebration")).toBeVisible();
+  await expect(page.locator(".qt-confetti i")).toHaveCount(72);
+  if (supportsAudio) await expect.poll(audioCount).toBeGreaterThan(beforeCorrect);
+  else expect(await audioCount()).toBe(0);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("button", { name: "말씀 보기" })).toBeFocused();
+  await page.getByRole("button", { name: "말씀 보기" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("quiz-celebration")).toBeHidden();
+  if (supportsAudio) expect(await audioCount()).toBeGreaterThan(0);
+  const restoredCount = await audioCount();
+  await expect(page.locator(".qt-correct")).toBeVisible();
+  expect(await audioCount()).toBe(restoredCount);
+  expect(errors).toEqual([]);
 });

@@ -64,7 +64,7 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
       const saved = await quizRequest<SavedQuiz | null>(`/api/quiz?date=${date}&mode=edit`);
       setQuestions(saved?.questions ?? emptyQuestions()); setRevision(saved?.revision ?? 0); setStage(saved?.stage ?? "draft");
       setLoadedDate(date); setDirty(false); setKo(""); setEn(""); setWarnings([]);
-      setMessage(saved ? "저장된 주간 퀴즈를 열었습니다." : "새 주간 퀴즈입니다. 원문을 붙여넣거나 첫 주 예시를 불러오세요.");
+      setMessage(saved ? "불러왔습니다." : "원문을 붙여넣어 주세요.");
     } catch (e) { setError(e instanceof Error ? e.message : "불러오지 못했습니다."); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -74,7 +74,7 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
     lock.current = true; setBusy(true); setError(""); setMessage("");
     try {
       const saved = await quizRequest<SavedQuiz>("/api/quiz", { method: "PUT", body: JSON.stringify({ date, revision, questions }) });
-      setRevision(saved.revision); setQuestions(saved.questions); setDirty(false); setMessage("네 문항을 저장했습니다. 상영 화면에서 시작하세요.");
+      setRevision(saved.revision); setQuestions(saved.questions); setDirty(false); setMessage("저장했습니다.");
     } catch (e) { setError(e instanceof Error ? e.message : "저장하지 못했습니다. 입력은 남아 있습니다."); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -85,17 +85,16 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
   }
   return <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 pb-24">
     <div><Link className="font-bold text-[#0b79b7]" href="/attendance">← 출석부</Link>
-      <h1 className="mt-4 font-heading-ko text-4xl">주간 QT 퀴즈</h1>
-      <p className="mt-2 text-graphite">교사용 문제 편집 · 정답표가 있는 이 화면은 예배 전에 준비해 주세요.</p></div>
+      <h1 className="mt-4 font-heading-ko text-4xl">주간 QT 퀴즈</h1></div>
     <div className="flex flex-wrap items-end gap-3">
-      <label className="min-w-0">교회 현지 예배 날짜<input type="date" aria-label="예배 날짜" className={fieldClass} value={date} disabled={busy || !hydrated} onChange={(e) => setDate(e.target.value)} /></label>
+      <label className="min-w-0">예배 날짜<input type="date" aria-label="예배 날짜" className={fieldClass} value={date} disabled={busy || !hydrated} onChange={(e) => setDate(e.target.value)} /></label>
       <PressableButton disabled={busy || !date} onClick={() => void load()}>주간 퀴즈 열기</PressableButton>
     </div>
     {error ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p> : null}
     {message ? <p role="status" className="rounded-xl bg-duo-green-light p-4">{message}</p> : null}
-    {busy ? <p role="status">불러오거나 저장하는 중입니다…</p> : null}
+    {busy ? <p role="status">처리 중…</p> : null}
     {loadedDate && loadedDate === date ? <>
-      {readonly ? <p className="rounded-xl border-2 p-4">시작한 퀴즈의 문제는 변경할 수 없습니다. 상영 화면에서 이어서 진행하세요.</p> : <section className="space-y-4 rounded-xl border-2 border-cloud-gray p-4">
+      {readonly ? <p className="rounded-xl border-2 p-4">진행 중 · 문제 수정 불가</p> : <section className="space-y-4 rounded-xl border-2 border-cloud-gray p-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">한·영 원문 붙여넣기</h2>
           <PressableButton disabled={busy} onClick={() => { setKo(EXAMPLE_KO); setEn(EXAMPLE_EN); importText(EXAMPLE_KO, EXAMPLE_EN); }}>첫 주 예시 불러오기</PressableButton></div>
         <div className="grid gap-4 md:grid-cols-2">

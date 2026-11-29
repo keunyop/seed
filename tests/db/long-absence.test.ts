@@ -147,6 +147,17 @@ describe.skipIf(!postgresBin)("child attendance statuses on an isolated PostgreS
     expect(sql("select count(*) as exactly_one_correct from seed.qt_draws where outcome='correct';")).toMatch(/exactly_one_correct[\s\S]*1/);
     const saved = await concurrentSql("set role service_role; select seed.qt_read('2026-11-29','race-teacher',true);");
     expect(JSON.parse(saved.trim()).questions).toEqual(questions);
+    // One complete eight-effect bag, followed by its boundary. Absence redraws
+    // consume the same persisted sequence as ordinary draws.
+    sql(`set role service_role; select seed.qt_save('2026-12-06','race-teacher',0,$quiz$${JSON.stringify(questions)}$quiz$::jsonb); select seed.qt_command('2026-12-06','race-teacher',1,'start');`);
+    const effects: string[] = [];
+    let revision = 2;
+    for (let i = 0; i < 9; i++) {
+      const result = JSON.parse((await concurrentSql(`set role service_role; select seed.qt_command('2026-12-06','race-teacher',${revision},'${i === 0 ? "draw" : "absent"}');`)).trim());
+      effects.push(result.draw.effect); revision = result.revision;
+    }
+    expect(new Set(effects.slice(0, 8)).size).toBe(8);
+    expect(effects[8]).not.toBe(effects[7]);
     sql("delete from seed.qt_draws; delete from seed.qt_quizzes; delete from seed.children where id like 'race-%'; delete from seed.classes where id='race-class'; delete from seed.teachers where id='race-teacher'; delete from seed.organizations where slug='race';");
   }, 30_000);
   it("connects passwordless HTTP handlers and Supabase RPC payloads to real quiz transactions", async () => {

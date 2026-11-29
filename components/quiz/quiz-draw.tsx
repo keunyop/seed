@@ -18,6 +18,10 @@ export function QuizDraw({ effect, name, onDone }: { effect: QuizEffect; name: s
     {effect === "sheep" ? <div className="qt-meadow" aria-hidden="true"><div className="qt-flock"><Sheep /><Sheep /><Sheep /></div><div className="qt-chosen-sheep"><Sheep /></div></div> : null}
     {effect === "treasure" ? <div className="qt-chest" aria-hidden="true"><div className="qt-treasure-rays">✧ ✦ ✧</div><div className="qt-chest-lid"/><div className="qt-chest-box"><span>✦</span></div></div> : null}
     {effect === "balloon" ? <div className="qt-balloon" aria-hidden="true"><div className="qt-balloon-top"/><div className="qt-string"/><div className="qt-gift"><span className="qt-ribbon">🎀</span></div></div> : null}
-    <div className="qt-name-card"><span>함께 이야기해요 · Your turn!</span><strong>{name}</strong></div>
+    {effect === "rocket" ? <div className="qt-rocket-scene" aria-hidden="true"><span className="qt-orbit">◯</span><span className="qt-rocket">🚀</span><span className="qt-planet">🪐</span></div> : null}
+    {effect === "flower" ? <div className="qt-flower" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <span key={i} style={{ rotate: `${i * 45}deg` }} />)}<b>●</b></div> : null}
+    {effect === "wave" ? <div className="qt-ocean" aria-hidden="true"><div className="qt-wave-back"/><div className="qt-wave-front"/><span className="qt-boat">⛵</span></div> : null}
+    {effect === "rainbow" ? <div className="qt-rainbow-scene" aria-hidden="true"><div className="qt-rainbow"/><span className="qt-cloud qt-cloud-left">☁</span><span className="qt-cloud qt-cloud-right">☁</span></div> : null}
+    <div className="qt-name-card"><strong>{name}</strong></div>
   </div>;
 }

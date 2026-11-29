@@ -19,7 +19,8 @@ export const commandSchema = z.object({
 export type Translation = z.infer<typeof translationSchema>;
 export type QuizQuestion = z.infer<typeof questionSchema>;
 export type QuizCommand = z.infer<typeof commandSchema>;
-export type QuizEffect = "star" | "sheep" | "treasure" | "balloon";
+export const QUIZ_EFFECTS = ["star", "sheep", "treasure", "balloon", "rocket", "flower", "wave", "rainbow"] as const;
+export type QuizEffect = typeof QUIZ_EFFECTS[number];
 export type QuizStage = "draft" | "ready" | "presenter" | "wrong" | "exhausted" | "revealed" | "finished";
 export type QuizView = {
   date: string; revision: number; position: number; stage: QuizStage;
