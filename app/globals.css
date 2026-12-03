@@ -4,6 +4,7 @@
   --color-duo-green: #58cc02;
   --color-duo-green-dark: #3f8f01;
   --color-duo-green-light: #d7ffb8;
+  --color-duo-green-ink: #355f1a;
   --color-sky-blue: #1cb0f6;
   --color-sky-blue-text: #0b79b7;
   --color-sunshine-yellow: #ffc700;
@@ -12,7 +13,7 @@
   --color-snow-white: #ffffff;
   --color-cloud-gray: #e5e5e5;
   --color-silver: #afafaf;
-  --color-graphite: #777777;
+  --color-graphite: #616161;
   --color-charcoal: #4b4b4b;
   --color-almost-black: #3c3c3c;
   --radius-ui: 12px;
@@ -70,10 +71,12 @@ input[type="date"] {
   }
 }
 
-a {
-  color: var(--color-sky-blue-text);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
+@layer base {
+  a {
+    color: var(--color-sky-blue-text);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
 }
 
 :focus-visible {

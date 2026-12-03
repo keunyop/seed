@@ -95,7 +95,7 @@ export function QuizPlayer({ date }: { date: string }) {
     </header>
     {sound.error ? <p className="qt-error" role="alert">{sound.error}</p> : null}
     {error ? <div role="alert" className="qt-error">{error}<button onClick={() => void refresh()}>현재 상태 다시 불러오기</button></div> : null}
-    {!loaded ? <p className="qt-center" role="status">퀴즈를 불러오고 있어요…</p> : !view ? <div className="qt-center"><h1>저장된 퀴즈가 없어요.</h1><Link href="/quiz">교사 화면에서 네 문제 등록하기</Link></div> : <>
+    {!loaded ? (!error && <p className="qt-center" role="status">퀴즈를 불러오고 있어요…</p>) : !view ? <div className="qt-center"><h1>저장된 퀴즈가 없어요.</h1><Link href="/quiz">교사 화면에서 네 문제 등록하기</Link></div> : <>
       <div className="qt-meta"><strong>{view.position}/4</strong><span>{view.position % 2 ? "저학년 · Grades 1–3" : "고학년 · Grades 4–6"}</span></div>
       {view.stage === "draft" ? <div className="qt-center"><h1>QT 퀴즈</h1><button disabled={disabled} onClick={() => void act("start")}>시작</button></div> : null}
       {view.stage === "finished" ? <div className="qt-center"><p>🌱</p><h1>오늘도 말씀과 함께 자랐어요!</h1><p>Thank you for learning together!</p><Link href="/quiz">교사 화면으로 돌아가기</Link></div> : null}
@@ -103,9 +103,14 @@ export function QuizPlayer({ date }: { date: string }) {
         <div className="qt-play-body">
           <section className="qt-question"><h1>{view.question.ko.question}</h1><p lang="en">{view.question.en.question}</p></section>
           {view.presenter && view.stage !== "exhausted" ? <div className="qt-presenter" aria-live="polite"><strong>{animation ? "…" : view.presenter.name}</strong></div> : null}
-          <div className="qt-options">{view.question.ko.options.map((text, index) => <button key={index} disabled={disabled || view.stage !== "presenter"} className={revealed && view.solution?.answer === index + 1 ? "qt-option qt-correct" : "qt-option"} onClick={() => void act("answer", index + 1)} aria-label={`보기 ${index + 1}: ${text}`}>
-            <span className="qt-option-number">{"①②③"[index]}</span><span><strong>{text}</strong><span lang="en">{view.question?.en.options[index]}</span></span>
-          </button>)}</div>
+          <div className="qt-options">{view.question.ko.options.map((text, index) => {
+            const isAnswer = revealed && view.solution?.answer === index + 1;
+            return <button key={index} disabled={disabled || view.stage !== "presenter"} className={isAnswer ? "qt-option qt-correct" : "qt-option"} onClick={() => void act("answer", index + 1)}>
+              <span className="sr-only">보기 {index + 1}: </span>
+              <span aria-hidden="true" className="qt-option-number">{isAnswer ? "✓" : "①②③"[index]}</span>
+              <span><strong>{isAnswer && <><span className="sr-only">정답 </span>{"①②③"[index]} </>}{text}</strong><span lang="en">{view.question?.en.options[index]}</span></span>
+            </button>;
+          })}</div>
           {view.stage === "wrong" ? <p className="qt-feedback" role="status">좋은 도전이었어요! · Good try!</p> : null}
           {view.stage === "exhausted" ? <p className="qt-feedback">참여 가능한 친구가 없어요.</p> : null}
         </div>

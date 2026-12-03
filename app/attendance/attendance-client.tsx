@@ -356,10 +356,11 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
     <main className="min-h-dvh bg-white pb-[calc(128px+var(--safe-bottom))]">
       <div className="mx-auto w-full max-w-[920px] px-4 py-5 sm:px-6">
         <header className="rounded-[12px] border-2 border-cloud-gray p-4 sm:p-6">
-          <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h1 className="font-heading-ko text-3xl font-bold text-almost-black">출석 체크</h1>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <h1 className="font-heading-ko text-3xl font-bold text-almost-black">출석 체크</h1>
+            {ministryGroup === "elementary" && <Link className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-extrabold text-sky-blue-text hover:underline" href="/quiz">
+              주간 QT 퀴즈 <span aria-hidden="true">→</span>
+            </Link>}
           </div>
 
           <div
@@ -455,11 +456,6 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
           </div>
         </header>
         <LongAbsenceNotice />
-        {ministryGroup === "elementary" ? (
-          <Link className="mt-4 flex min-h-12 items-center justify-between rounded-xl border-2 border-duo-green bg-duo-green-light px-4 py-3 font-extrabold" href="/quiz">
-            <span>주간 QT 퀴즈</span><span>문제 준비 · 상영 →</span>
-          </Link>
-        ) : null}
 
         {viewMode === "monthly" ? (
           <MonthlyAttendanceOverview
@@ -531,14 +527,14 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                   status: record.status,
                 });
                 return (
-                  <article className="rounded-[12px] border-2 border-cloud-gray p-3" key={child.id}>
+                  <article aria-labelledby={`attendance-name-${child.id}`} className="rounded-[12px] border-2 border-cloud-gray p-3" key={child.id}>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
                         <ChildAvatar gender={child.gender} name={child.name} photoDataUrl={child.photoDataUrl} />
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-center gap-2">
                             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                              <h3 className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
+                              <h3 id={`attendance-name-${child.id}`} className="truncate text-lg font-extrabold text-almost-black">{child.name}</h3>
                               {ministryGroup === "elementary" && child.isLongTermAbsent ? (
                                 <span aria-label="장기결석" className="rounded-full bg-sky-blue/10 px-2 py-1 text-xs font-extrabold text-sky-blue-text">
                                   장결
@@ -573,7 +569,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                           onClick={() => toggleDraftPresent(child.id)}
                           type="button"
                         >
-                          <Check aria-hidden="true" className="h-4 w-4" />
+                          {record.status === "present" ? <Check aria-hidden="true" className="h-4 w-4" /> : null}
                           출석
                         </button>
                         <button
@@ -584,7 +580,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                           onClick={() => toggleDraftQt(child.id)}
                           type="button"
                         >
-                          {activityLabel}
+                          {record.qtCompleted ? <Check aria-hidden="true" className="h-4 w-4" /> : null}{activityLabel}
                         </button>
                       </div>
                     </div>
@@ -638,7 +634,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                       <p
                         aria-live="polite"
                         className={cn(
-                          "mt-1 min-h-5 text-right text-xs font-extrabold",
+                          "mt-1 text-right text-xs font-extrabold empty:m-0",
                           noteSaveState === "error" ? "text-bubblegum-pink" : "text-graphite",
                         )}
                         id={`child-note-status-${child.id}`}
@@ -653,7 +649,7 @@ export function AttendanceClient({ initialClassId }: AttendanceClientProps) {
                       </p>
                     </div>
                     ) : null}
-                    <div className="mt-2 flex min-h-6 items-center justify-end gap-2">
+                    <div className={cn("flex items-center justify-end gap-2", recordSaveMessage && "mt-2 min-h-6")}>
                       <p
                         aria-live="polite"
                         className={cn(

@@ -392,6 +392,12 @@ test("reports show accessible bar details, avatar/list views, and integrated mem
   await dialog.getByRole("button", { name: "목록", exact: true }).click();
   await expect(dialog.getByText("새싹반 · 4회 완료")).toBeVisible();
   await dialog.screenshot({ path: testInfo.outputPath("qt-copy-list.png") });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    document.execCommand = () => false;
+  });
+  await dialog.getByRole("button", { name: /복사됨|명단 복사/ }).click();
+  await expect(dialog.getByRole("alert")).toContainText("복사하지 못했습니다");
   await dialog.getByRole("button", { name: "통계 상세 닫기" }).click();
 
   await page.getByRole("button", { name: "7월 생일자 1명, 상세 보기" }).click();

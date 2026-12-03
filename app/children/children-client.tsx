@@ -101,7 +101,7 @@ export function ChildrenClient() {
             </label>
             <label className="block">
               <span className="text-sm font-extrabold text-charcoal">이름 필터</span>
-              <span className="mt-2 flex min-h-12 items-center gap-2 rounded-[12px] border-2 border-cloud-gray px-3">
+              <span className="mt-2 flex min-h-12 items-center gap-2 rounded-[12px] border-2 border-cloud-gray px-3 focus-within:border-sky-blue-text">
                 <Search aria-hidden="true" className="h-4 w-4 text-sky-blue-text" />
                 <input
                   className="min-h-10 w-full border-0 p-0 text-base font-bold text-almost-black outline-none"
@@ -162,7 +162,12 @@ export function ChildrenClient() {
             </div>
           ) : filteredChildren.length === 0 ? (
             <div className="mt-4 rounded-[12px] bg-duo-green-light p-4">
-              <p className="font-bold text-almost-black">조건에 맞는 아이가 없습니다.</p>
+              <p role="status" className="font-bold text-almost-black">{activeChildren.length ? "조건에 맞는 아이가 없습니다." : "등록된 아이가 없습니다."}</p>
+              {activeChildren.length > 0 ? (
+                <button type="button" className="min-h-11 font-bold text-sky-blue-text underline" onClick={() => {
+                  setFilterClassId("all"); setNameFilter(""); setOnlyLongAbsent(false);
+                }}>필터 초기화</button>
+              ) : <button type="button" className="min-h-11 font-bold text-sky-blue-text underline" onClick={() => setIsAddOpen(true)}>첫 아이 추가</button>}
             </div>
           ) : (
             <div className="mt-4 grid gap-3">

@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Settings, Trash2, UsersRound, X } from "lucide-react";
 import { useFamilyOpenStore } from "@/components/domain/use-family-open-store";
 import { BottomNavigation } from "@/components/layout/bottom-navigation";
@@ -27,23 +27,20 @@ function ClassDetailModal({ store, isReady, familyClass, onClose, onDelete, onSu
     ? teacherId
     : "";
   const title = `${familyClass.name} 수정`;
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
+    const trigger = document.activeElement;
+    const dialog = dialogRef.current;
+    dialog?.showModal();
     document.body.style.overflow = "hidden";
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.style.overflow = originalOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
+      dialog?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
-  }, [onClose]);
+  }, []);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,12 +68,12 @@ function ClassDetailModal({ store, isReady, familyClass, onClose, onDelete, onSu
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-almost-black/40 sm:items-center sm:p-4">
-      <section
+      <dialog
+        ref={dialogRef}
+        onCancel={onClose}
         aria-labelledby="class-detail-title"
         aria-modal="true"
-        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-[12px] bg-white p-4 sm:mx-auto sm:max-w-[520px] sm:rounded-[12px] sm:p-6"
-        role="dialog"
+        className="fixed inset-x-0 top-auto bottom-0 mx-auto max-h-[92dvh] w-full max-w-full overflow-y-auto rounded-t-[12px] bg-white p-4 pb-[calc(16px+var(--safe-bottom))] backdrop:bg-almost-black/40 sm:inset-0 sm:m-auto sm:max-w-[520px] sm:rounded-[12px] sm:p-6"
       >
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-heading-ko text-2xl font-bold text-almost-black" id="class-detail-title">
@@ -146,8 +143,7 @@ function ClassDetailModal({ store, isReady, familyClass, onClose, onDelete, onSu
             </button>
           ) : null}
         </form>
-      </section>
-    </div>
+      </dialog>
   );
 }
 

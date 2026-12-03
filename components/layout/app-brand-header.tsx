@@ -41,7 +41,7 @@ export function AppBrandHeader() {
                 aria-pressed={isSelected}
                 className={`min-h-11 rounded-[9px] px-2.5 text-sm font-extrabold transition sm:px-4 ${
                   isSelected
-                    ? 'bg-white text-duo-green-dark shadow-sm'
+                    ? 'bg-white text-duo-green-ink shadow-sm'
                     : 'text-graphite hover:text-almost-black'
                 }`}
                 key={group}

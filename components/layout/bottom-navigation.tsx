@@ -24,7 +24,7 @@ export function BottomNavigation({ active }: BottomNavigationProps) {
         {items.map((item) => (
           <Link
             aria-current={item.id === active ? "page" : undefined}
-            className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-[12px] px-1 text-xs font-extrabold text-graphite transition hover:bg-duo-green-light aria-[current=page]:bg-duo-green-light aria-[current=page]:text-duo-green-dark"
+            className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-[12px] px-1 text-xs font-extrabold text-graphite transition hover:bg-duo-green-light aria-[current=page]:bg-duo-green-light aria-[current=page]:text-duo-green-ink"
             href={item.href}
             key={item.href}
           >

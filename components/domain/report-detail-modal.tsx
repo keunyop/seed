@@ -37,6 +37,7 @@ export function ReportDetailModal({
 }: ReportDetailModalProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -89,6 +90,8 @@ export function ReportDetailModal({
   }, [onClose]);
 
   async function copyList() {
+    setCopyFailed(false);
+    const trigger = document.activeElement;
     try {
       await navigator.clipboard.writeText(copyText);
     } catch {
@@ -99,8 +102,16 @@ export function ReportDetailModal({
       textarea.style.left = "-9999px";
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
+      try {
+        if (!document.execCommand("copy")) throw new Error();
+      } catch {
+        setCopied(false);
+        setCopyFailed(true);
+        return;
+      } finally {
+        textarea.remove();
+        if (trigger instanceof HTMLElement) trigger.focus();
+      }
     }
 
     setCopied(true);
@@ -175,12 +186,13 @@ export function ReportDetailModal({
           </div>
         </div>
 
+        {copyFailed ? <p role="alert" className="mt-3 text-sm font-bold text-[#b3261e]">복사하지 못했습니다. 브라우저의 복사 권한을 확인해 주세요.</p> : null}
         {items.length === 0 ? (
           <p className="mt-4 rounded-[12px] bg-duo-green-light p-4 text-sm font-bold text-charcoal">
             {emptyMessage}
           </p>
         ) : viewMode === "grid" ? (
-          <div className="mt-4 grid grid-cols-4 place-items-center gap-4 sm:grid-cols-6">
+          <div className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] place-items-center gap-3">
             {items.map((item) => {
               return onItemSelect ? (
                 <button
@@ -190,21 +202,10 @@ export function ReportDetailModal({
                   onClick={() => onItemSelect(item)}
                   type="button"
                 >
-                  <ChildAvatar
-                    gender={item.child.gender}
-                    name={item.child.name}
-                    photoDataUrl={item.child.photoDataUrl}
-                    size="lg"
-                  />
+                  <ChildAvatar gender={item.child.gender} name={item.child.name} photoDataUrl={item.child.photoDataUrl} size="lg" />
                 </button>
               ) : (
-                <ChildAvatar
-                  gender={item.child.gender}
-                  key={item.id}
-                  name={item.child.name}
-                  photoDataUrl={item.child.photoDataUrl}
-                  size="lg"
-                />
+                <ChildAvatar key={item.id} gender={item.child.gender} name={item.child.name} photoDataUrl={item.child.photoDataUrl} size="lg" />
               );
             })}
           </div>

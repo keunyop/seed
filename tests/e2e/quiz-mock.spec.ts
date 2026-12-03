@@ -104,6 +104,9 @@ test("admin roster defaults, deselection, previous winner reason and saved selec
   await page.getByLabel("예배 날짜").fill("2026-11-29");
   await page.getByRole("button", { name: "주간 퀴즈 열기" }).click();
   await page.getByRole("button", { name: "첫 주 예시 불러오기" }).click();
+  await page.getByLabel("한국어 원문").fill(EXAMPLE_KO + "\n");
+  await expect(page.getByRole("button", { name: "네 문항 저장", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "네 문항으로 미리보기" }).click();
   await page.getByRole("button", { name: "네 문항 저장", exact: true }).click();
   await page.getByRole("button", { name: "4번 고학년 정답 ②" }).click();
   await expect(page.getByLabel("4번 한국어 질문")).toBeVisible();
@@ -117,6 +120,18 @@ test("admin roster defaults, deselection, previous winner reason and saved selec
   const winner = modal.getByRole("checkbox", { name: "지난주정답 5학년", exact: true });
   await expect(winner).not.toBeChecked(); await expect(winner).toBeDisabled();
   await expect(modal.getByText("지난주 정답자", { exact: true })).toBeVisible();
+  const search = modal.getByRole("searchbox");
+  await search.fill("참여친구");
+  const filteredGroup = modal.getByRole("checkbox", { name: "저학년 검색 결과 전체 선택" });
+  await filteredGroup.focus();
+  await page.keyboard.press("Space");
+  await expect(modal.getByText("26명 참여", { exact: true })).toBeVisible();
+  await search.fill("없는이름");
+  await expect(modal.getByText("검색 결과가 없어요.")).toHaveCount(2);
+  await search.fill("");
+  const lowerGroup = modal.getByRole("checkbox", { name: "저학년 전체 선택" });
+  await expect(lowerGroup).toHaveJSProperty("indeterminate", true);
+  await lowerGroup.check();
   await modal.getByRole("checkbox", { name: "결석친구 4학년", exact: true }).uncheck();
   await expect(modal.getByText("26명 참여", { exact: true })).toBeVisible();
   expect(await modal.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);

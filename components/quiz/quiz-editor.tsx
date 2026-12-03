@@ -44,6 +44,7 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
   const [revision, setRevision] = useState(0);
   const [stage, setStage] = useState("draft");
   const [dirty, setDirty] = useState(false);
+  const [needsPreview, setNeedsPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -89,7 +90,7 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
       const saved = await quizRequest<SavedQuiz | null>(`/api/quiz?date=${selectedDate}&mode=edit`);
       setQuestions(saved?.questions ?? emptyQuestions()); setRevision(saved?.revision ?? 0); setStage(saved?.stage ?? "draft");
       setDate(selectedDate); setLoadedDate(selectedDate); setDirty(false); setKo(""); setEn(""); setWarnings([]);
-      setActiveQuestion(0);
+      setActiveQuestion(0); setNeedsPreview(false);
       setMessage(saved ? "불러왔습니다." : "원문을 붙여넣어 주세요.");
       void refreshList();
     } catch (e) { setError(e instanceof Error ? e.message : "불러오지 못했습니다."); }
@@ -97,7 +98,7 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
   }
 
   async function save() {
-    if (lock.current || date !== loadedDate) return;
+    if (lock.current || date !== loadedDate || needsPreview) return;
     lock.current = true; setBusy(true); setError(""); setMessage("");
     try {
       const saved = await quizRequest<SavedQuiz>("/api/quiz", { method: "PUT", body: JSON.stringify({ date, revision, questions }) });
@@ -122,19 +123,20 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
 
   function importText(korean = ko, english = en) {
     const parsed = parseQuiz(korean, english);
+    setNeedsPreview(false);
     setQuestions(parsed.questions); setWarnings(parsed.warnings); setDirty(true); setMessage("");
   }
   return <main className="qa-admin">
     <header className="qa-heading"><div><Link className="font-bold text-[#0b79b7]" href="/attendance">← 출석부</Link>
       <h1>주간 QT 퀴즈</h1></div><span className="qa-admin-badge">교사 관리</span></header>
-    <div className="qa-stats">{[["전체 퀴즈", library.length], ["시작 전", library.filter(q => q.stage === "draft").length], ["진행 중", library.filter(q => !["draft", "finished"].includes(q.stage)).length], ["완료", library.filter(q => q.stage === "finished").length]].map(([label, count]) => <div key={label}><span>{label}</span><strong>{count}</strong></div>)}</div>
+    <div className="qa-stats">{[["전체 퀴즈", library.length], ["시작 전", library.filter(q => q.stage === "draft").length], ["진행 중", library.filter(q => !["draft", "finished"].includes(q.stage)).length], ["완료", library.filter(q => q.stage === "finished").length]].map(([label, count]) => <div key={label}><span>{label}</span><strong>{listLoaded ? count : "—"}</strong></div>)}</div>
     <div className="qa-workspace"><aside className="qa-sidebar">
     <section aria-labelledby="quiz-library-title" className="space-y-3">
       <div className="flex items-center justify-between gap-3"><h2 id="quiz-library-title" className="text-xl font-bold">등록된 퀴즈</h2>
         <button className="min-h-11 px-3 font-bold text-[#0b79b7] disabled:opacity-50" disabled={listBusy || busy} onClick={() => void refreshList()}>목록 새로고침</button></div>
       {listError ? <p role="alert" className="text-red-800">{listError}</p> : null}
       {listBusy && !listLoaded ? <p role="status">목록을 불러오는 중…</p> : null}
-      {listLoaded && !library.length ? <p>등록된 퀴즈가 없어요.</p> : null}
+      {listLoaded && !listError && !library.length ? <p>등록된 퀴즈가 없어요.</p> : null}
       <div className="grid gap-2">{library.map((item) => <button key={item.date} disabled={busy} aria-pressed={loadedDate === item.date && date === item.date}
         className={`flex min-h-16 items-center justify-between gap-3 rounded-xl border-2 p-3 text-left disabled:opacity-50 ${loadedDate === item.date && date === item.date ? "border-duo-green bg-duo-green-light" : "border-cloud-gray bg-white"}`}
         onClick={() => void load(item.date)}>
@@ -151,8 +153,8 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
     {loadedDate && loadedDate === date ? <>
       <div className="qa-editor-heading"><div><span className="qa-eyebrow">예배 퀴즈</span><h2>{loadedDate}</h2></div><span className="qa-state">{dirty ? "저장 전 변경 있음" : stage === "draft" ? "시작 전" : stage === "finished" ? "완료" : "진행 중"}</span></div>
       <div className="qa-editor-actions">
-        {!readonly ? <PressableButton disabled={busy || !questionsSchema.safeParse(questions).success} onClick={() => void save()}>네 문항 저장</PressableButton> : null}
-        {revision > 0 && !dirty ? <button disabled={busy} className="inline-flex min-h-12 items-center rounded-xl border-2 border-sky-blue px-5 font-bold" onClick={() => setParticipants(true)}>상영 화면 열기 →</button> : <p>저장한 뒤 상영할 수 있습니다.</p>}
+        {!readonly ? <PressableButton disabled={busy || needsPreview || !questionsSchema.safeParse(questions).success} onClick={() => void save()}>네 문항 저장</PressableButton> : null}
+        {revision > 0 && !dirty ? <button disabled={busy} className="inline-flex min-h-12 items-center rounded-xl border-2 border-sky-blue px-5 font-bold" onClick={() => setParticipants(true)}>상영 화면 열기 →</button> : <p>{needsPreview ? "변경한 원문을 미리보기로 반영해 주세요." : "저장한 뒤 상영할 수 있습니다."}</p>}
       </div>
       {readonly ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 p-4"><p>{stage === "finished" ? "완료" : "진행 중"} · 문제 수정 불가</p>
         <button disabled={busy} className="min-h-12 rounded-xl border-2 border-red-200 bg-white px-4 font-bold text-red-800 disabled:opacity-50" onClick={() => void reset()}>진행 리셋</button></div> : <details key={loadedDate} open={revision === 0 || undefined} className="qa-import">
@@ -160,8 +162,8 @@ export function QuizEditor({ initialDate }: { initialDate: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">한·영 원문 붙여넣기</h2>
           <PressableButton disabled={busy} onClick={() => { setKo(EXAMPLE_KO); setEn(EXAMPLE_EN); importText(EXAMPLE_KO, EXAMPLE_EN); }}>첫 주 예시 불러오기</PressableButton></div>
         <div className="grid gap-4 md:grid-cols-2">
-          <label>한국어 네 문제<textarea aria-label="한국어 원문" className={fieldClass} rows={10} value={ko} disabled={busy} onChange={(e) => { setKo(e.target.value); setDirty(true); }} /></label>
-          <label>English · four questions<textarea aria-label="영어 원문" className={fieldClass} rows={10} value={en} disabled={busy} onChange={(e) => { setEn(e.target.value); setDirty(true); }} /></label>
+          <label>한국어 네 문제<textarea aria-label="한국어 원문" className={fieldClass} rows={10} value={ko} disabled={busy} onChange={(e) => { setKo(e.target.value); setDirty(true); setNeedsPreview(true); }} /></label>
+          <label>English · four questions<textarea aria-label="영어 원문" className={fieldClass} rows={10} value={en} disabled={busy} onChange={(e) => { setEn(e.target.value); setDirty(true); setNeedsPreview(true); }} /></label>
         </div><PressableButton disabled={busy} onClick={() => importText()}>네 문항으로 미리보기</PressableButton>
       </section></details>}
       {warnings.length ? <div role="status" className="space-y-2 rounded-xl bg-amber-50 p-4">{warnings.map((warning) => <p key={warning}>{warning}</p>)}</div> : null}
